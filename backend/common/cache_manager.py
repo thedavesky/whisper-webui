@@ -13,9 +13,11 @@ def cleanup_old_files(cache_dir: str = BACKEND_CACHE_DIR, ttl: int = 60):
             if filename == place_holder_name:
                 continue
             filepath = os.path.join(root, filename)
-            if now - os.path.getmtime(filepath) > ttl:
-                try:
+            try:
+                if now - os.path.getmtime(filepath) > ttl:
                     os.remove(filepath)
-                except Exception as e:
-                    print(f"Error removing {filepath}")
-                    raise
+            except FileNotFoundError:
+                continue
+            except OSError as e:
+                # Keep the cleanup thread alive, retry on the next run
+                print(f"Error removing {filepath}: {e}")
