@@ -54,7 +54,7 @@ def run_bgm_separation(
     )
 
     start_time = datetime.utcnow()
-    instrumental, vocal, filepaths = get_bgm_separation_inferencer().separate(
+    instrumental, vocal, filepaths, _ = get_bgm_separation_inferencer().separate(
         audio=audio,
         model_name=params.uvr_model_size,
         device=params.uvr_device,

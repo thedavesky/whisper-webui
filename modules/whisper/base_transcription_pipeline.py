@@ -133,7 +133,7 @@ class BaseTranscriptionPipeline(ABC):
                 self.diarizer.check_auth_token(hf_token)
 
             if bgm_params.is_separate_bgm:
-                music, audio, _ = self.music_separator.separate(
+                music, audio, _, origin_sample_rate = self.music_separator.separate(
                     audio=audio,
                     model_name=bgm_params.uvr_model_size,
                     device=bgm_params.uvr_device,
@@ -144,10 +144,6 @@ class BaseTranscriptionPipeline(ABC):
 
                 if audio.ndim >= 2:
                     audio = audio.mean(axis=1)
-                    if self.music_separator.audio_info is None:
-                        origin_sample_rate = 16000
-                    else:
-                        origin_sample_rate = self.music_separator.audio_info.sample_rate
                     audio = self.resample_audio(audio=audio, original_sample_rate=origin_sample_rate)
 
                 if bgm_params.enable_offload:
