@@ -13,13 +13,13 @@ from copy import deepcopy
 import time
 
 from modules.uvr.music_separator import MusicSeparator
-from modules.utils.paths import (WHISPER_MODELS_DIR, DIARIZATION_MODELS_DIR, OUTPUT_DIR, DEFAULT_PARAMETERS_CONFIG_PATH,
+from modules.utils.paths import (WHISPER_MODELS_DIR, DIARIZATION_MODELS_DIR, OUTPUT_DIR,
                                  UVR_MODELS_DIR)
 from modules.utils.constants import *
 from modules.utils.logger import get_logger
 from modules.utils.subtitle_manager import *
 from modules.utils.youtube_manager import get_ytdata, get_ytaudio
-from modules.utils.files_manager import get_media_files, format_gradio_files, load_yaml, save_yaml, read_file
+from modules.utils.files_manager import get_media_files, format_gradio_files, read_file
 from modules.utils.audio_manager import validate_audio
 from modules.whisper.data_classes import *
 from modules.diarize.diarizer import Diarizer
@@ -198,12 +198,6 @@ class BaseTranscriptionPipeline(ABC):
             )
             if diarization_params.enable_offload:
                 self.diarizer.offload()
-
-        self.cache_parameters(
-            params=params,
-            file_format=file_format,
-            add_timestamp=add_timestamp
-        )
 
         if not result:
             logger.info(f"Whisper did not detected any speech segments in the audio.")
@@ -575,36 +569,6 @@ class BaseTranscriptionPipeline(ABC):
         if params.vad.max_speech_duration_s == GRADIO_NONE_NUMBER_MAX:
             params.vad.max_speech_duration_s = float('inf')
         return params
-
-    @staticmethod
-    def cache_parameters(
-        params: TranscriptionPipelineParams,
-        file_format: str = "SRT",
-        add_timestamp: bool = True
-    ):
-        """Cache parameters to the yaml file"""
-        cached_params = load_yaml(DEFAULT_PARAMETERS_CONFIG_PATH)
-        param_to_cache = params.to_dict()
-
-        cached_yaml = {**cached_params, **param_to_cache}
-        cached_yaml["whisper"]["add_timestamp"] = add_timestamp
-        cached_yaml["whisper"]["file_format"] = file_format
-
-        supress_token = cached_yaml["whisper"].get("suppress_tokens", None)
-        if supress_token and isinstance(supress_token, list):
-            cached_yaml["whisper"]["suppress_tokens"] = str(supress_token)
-
-        if cached_yaml["whisper"].get("lang", None) is None:
-            cached_yaml["whisper"]["lang"] = AUTOMATIC_DETECTION.unwrap()
-        else:
-            language_dict = whisper.tokenizer.LANGUAGES
-            cached_yaml["whisper"]["lang"] = language_dict[cached_yaml["whisper"]["lang"]]
-
-        if cached_yaml["vad"].get("max_speech_duration_s", float('inf')) == float('inf'):
-            cached_yaml["vad"]["max_speech_duration_s"] = GRADIO_NONE_NUMBER_MAX
-
-        if cached_yaml is not None and cached_yaml:
-            save_yaml(cached_yaml, DEFAULT_PARAMETERS_CONFIG_PATH)
 
     @staticmethod
     def resample_audio(audio: Union[str, np.ndarray],
