@@ -231,7 +231,7 @@ class SubtitlesWriter(ResultWriter):
                     lrc_aligned_words = ' '.join(lrc_aligned_words)
                     yield None, None, lrc_aligned_words
 
-                else:
+                elif not highlight_words:
                     yield subtitle_start, subtitle_end, subtitle_text
         else:
             for segment in result["segments"]:
