@@ -348,9 +348,8 @@ class WriteLRC(SubtitlesWriter):
                 parts = [part.strip() for part in parts if part]
 
                 for i, part in enumerate(parts):
-                    sentence_i = i%2
-                    if sentence_i == 1:
-                        start_str, text, end_str = parts[sentence_i-1], parts[sentence_i], parts[sentence_i+1]
+                    if i % 2 == 1 and i + 1 < len(parts):
+                        start_str, text, end_str = parts[i-1], parts[i], parts[i+1]
                         start_str, end_str = start_str.replace("[", "").replace("]", ""), end_str.replace("[", "").replace("]", "")
                         start, end = time_str_to_seconds(start_str, self.decimal_marker), time_str_to_seconds(end_str, self.decimal_marker)
 
