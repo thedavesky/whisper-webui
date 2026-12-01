@@ -1,14 +1,12 @@
 import os
-import torch
 import gradio as gr
 from abc import ABC, abstractmethod
-import gc
-from typing import List
 from datetime import datetime
 
 import modules.translation.nllb_inference as nllb
 from modules.whisper.data_classes import *
 from modules.utils.subtitle_manager import *
+from modules.utils.device_manager import get_device, free_device_memory
 from modules.utils.paths import NLLB_MODELS_DIR, TRANSLATION_OUTPUT_DIR
 
 
@@ -24,7 +22,7 @@ class TranslationBase(ABC):
         os.makedirs(self.model_dir, exist_ok=True)
         os.makedirs(self.output_dir, exist_ok=True)
         self.current_model_size = None
-        self.device = self.get_device()
+        self.device = get_device()
 
     @abstractmethod
     def translate(self,
@@ -122,36 +120,9 @@ class TranslationBase(ABC):
         finally:
             self.offload()
 
-    @staticmethod
-    def get_device():
-        if torch.cuda.is_available():
-            return "cuda"
-        if torch.xpu.is_available():
-            return "xpu"
-        elif torch.backends.mps.is_available():
-            return "mps"
-        else:
-            return "cpu"
-
     def offload(self):
         """Offload the model and free up the memory"""
         if self.model is not None:
             del self.model
             self.model = None
-        if self.device == "cuda":
-            torch.cuda.empty_cache()
-            torch.cuda.reset_max_memory_allocated()
-        if self.device == "xpu":
-            torch.xpu.empty_cache()
-            torch.xpu.reset_accumulated_memory_stats()
-            torch.xpu.reset_peak_memory_stats()
-        gc.collect()
-
-    @staticmethod
-    def remove_input_files(file_paths: List[str]):
-        if not file_paths:
-            return
-
-        for file_path in file_paths:
-            if file_path and os.path.exists(file_path):
-                os.remove(file_path)
+        free_device_memory(self.device)

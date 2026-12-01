@@ -8,7 +8,6 @@ from typing import BinaryIO, Union, Tuple, List, Callable
 import numpy as np
 from datetime import datetime
 from faster_whisper.vad import VadOptions
-import gc
 import threading
 from copy import deepcopy
 import time
@@ -20,7 +19,8 @@ from modules.utils.constants import *
 from modules.utils.logger import get_logger
 from modules.utils.subtitle_manager import *
 from modules.utils.youtube_manager import get_ytdata, get_ytaudio
-from modules.utils.files_manager import get_media_files, format_gradio_files, read_file
+from modules.utils.files_manager import get_media_files, read_file
+from modules.utils.device_manager import get_device, free_device_memory
 from modules.utils.audio_manager import validate_audio
 from modules.whisper.data_classes import *
 from modules.diarize.diarizer import Diarizer
@@ -148,7 +148,6 @@ class BaseTranscriptionPipeline(ABC):
 
                 if bgm_params.enable_offload:
                     self.music_separator.offload()
-                elapsed_time_bgm_sep = time.time() - start_time
 
             origin_audio = deepcopy(audio)
 
@@ -468,14 +467,7 @@ class BaseTranscriptionPipeline(ABC):
         if self.model is not None:
             del self.model
             self.model = None
-        if self.device == "cuda":
-            torch.cuda.empty_cache()
-            torch.cuda.reset_max_memory_allocated()
-        if self.device == "xpu":
-            torch.xpu.empty_cache()
-            torch.xpu.reset_accumulated_memory_stats()
-            torch.xpu.reset_peak_memory_stats()
-        gc.collect()
+        free_device_memory(self.device)
 
     @staticmethod
     def format_time(elapsed_time: float) -> str:
@@ -506,17 +498,11 @@ class BaseTranscriptionPipeline(ABC):
 
     @staticmethod
     def get_device():
-        if torch.cuda.is_available():
-            return "cuda"
-        if torch.xpu.is_available():
-            return "xpu"
-        elif torch.backends.mps.is_available():
-            if not BaseTranscriptionPipeline.is_sparse_api_supported():
-                # Device `SparseMPS` is not supported for now. See : https://github.com/pytorch/pytorch/issues/87886
-                return "cpu"
-            return "mps"
-        else:
+        device = get_device()
+        if device == "mps" and not BaseTranscriptionPipeline.is_sparse_api_supported():
+            # Device `SparseMPS` is not supported for now. See : https://github.com/pytorch/pytorch/issues/87886
             return "cpu"
+        return device
 
     @staticmethod
     def is_sparse_api_supported():
@@ -534,16 +520,6 @@ class BaseTranscriptionPipeline(ABC):
             return True
         except RuntimeError:
             return False
-
-    @staticmethod
-    def remove_input_files(file_paths: List[str]):
-        """Remove gradio cached files"""
-        if not file_paths:
-            return
-
-        for file_path in file_paths:
-            if file_path and os.path.exists(file_path):
-                os.remove(file_path)
 
     @staticmethod
     def validate_gradio_values(params: TranscriptionPipelineParams):

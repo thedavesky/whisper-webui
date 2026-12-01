@@ -4,19 +4,11 @@ from sqlalchemy.orm import Session
 import os
 
 from backend.db.db_instance import get_db_session
-from backend.db.task.dao import (
-    get_task_status_from_db,
-    get_all_tasks_status_from_db,
-    delete_task_from_db,
-)
+from backend.db.task.dao import get_task_status_from_db
 from backend.db.task.models import (
-    TasksResult,
     Task,
     TaskStatusResponse,
     TaskType
-)
-from backend.common.models import (
-    Response,
 )
 from backend.common.compresser import compress_files
 from modules.utils.paths import BACKEND_CACHE_DIR
@@ -90,41 +82,3 @@ async def get_file_task(
                                                         f" The given type is {task.task_type}")
     else:
         raise HTTPException(status_code=404, detail="Identifier not found")
-
-
-# Delete method, commented by default because this endpoint is likely to require special permissions
-# @task_router.delete(
-#     "/{identifier}",
-#     response_model=Response,
-#     status_code=status.HTTP_200_OK,
-#     summary="Delete Task by Identifier",
-#     description="Delete a task from the system using its identifier.",
-# )
-async def delete_task(
-    identifier: str,
-    session: Session = Depends(get_db_session),
-) -> Response:
-    """
-    Delete a task by its identifier.
-    """
-    if delete_task_from_db(identifier, session):
-        return Response(identifier=identifier, message="Task deleted")
-    else:
-        raise HTTPException(status_code=404, detail="Task not found")
-
-
-# Get All method, commented by default because this endpoint is likely to require special permissions
-# @task_router.get(
-#     "/all",
-#     response_model=TasksResult,
-#     status_code=status.HTTP_200_OK,
-#     summary="Retrieve All Task Statuses",
-#     description="Retrieve the statuses of all tasks available in the system.",
-# )
-async def get_all_tasks_status(
-    session: Session = Depends(get_db_session),
-) -> TasksResult:
-    """
-    Retrieve all tasks.
-    """
-    return get_all_tasks_status_from_db(session=session)
