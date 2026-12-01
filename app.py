@@ -135,7 +135,6 @@ class App:
                         with gr.Row():
                             tb_indicator = gr.Textbox(label=_("Output"), scale=5)
                             files_subtitles = gr.Files(label=_("Downloadable output file"), scale=3, interactive=False)
-                            btn_openfolder = gr.Button('📂', scale=1)
 
                         params = [input_file, tb_input_folder, cb_include_subdirectory, cb_save_same_dir,
                                   dd_file_format, cb_timestamp]
@@ -143,7 +142,6 @@ class App:
                         btn_run.click(fn=self.whisper_inf.transcribe_file,
                                       inputs=params,
                                       outputs=[tb_indicator, files_subtitles])
-                        btn_openfolder.click(fn=lambda: self.open_folder("outputs"), inputs=None, outputs=None)
 
                     with gr.TabItem(_("Youtube")):  # tab2
                         with gr.Row():
@@ -162,7 +160,6 @@ class App:
                         with gr.Row():
                             tb_indicator = gr.Textbox(label=_("Output"), scale=5)
                             files_subtitles = gr.Files(label=_("Downloadable output file"), scale=3)
-                            btn_openfolder = gr.Button('📂', scale=1)
 
                         params = [tb_youtubelink, dd_file_format, cb_timestamp]
 
@@ -171,7 +168,6 @@ class App:
                                       outputs=[tb_indicator, files_subtitles])
                         tb_youtubelink.change(get_ytmetas, inputs=[tb_youtubelink],
                                               outputs=[img_thumbnail, tb_title, tb_description])
-                        btn_openfolder.click(fn=lambda: self.open_folder("outputs"), inputs=None, outputs=None)
 
                     with gr.TabItem(_("Mic")):  # tab3
                         with gr.Row():
@@ -185,14 +181,12 @@ class App:
                         with gr.Row():
                             tb_indicator = gr.Textbox(label=_("Output"), scale=5)
                             files_subtitles = gr.Files(label=_("Downloadable output file"), scale=3)
-                            btn_openfolder = gr.Button('📂', scale=1)
 
                         params = [mic_input, dd_file_format, cb_timestamp]
 
                         btn_run.click(fn=self.whisper_inf.transcribe_mic,
                                       inputs=params + pipeline_params,
                                       outputs=[tb_indicator, files_subtitles])
-                        btn_openfolder.click(fn=lambda: self.open_folder("outputs"), inputs=None, outputs=None)
 
                     with gr.TabItem(_("T2T Translation")):  # tab 4
                         with gr.Row():
@@ -221,17 +215,11 @@ class App:
                             with gr.Row():
                                 tb_indicator = gr.Textbox(label=_("Output"), scale=5)
                                 files_subtitles = gr.Files(label=_("Downloadable output file"), scale=3)
-                                btn_openfolder = gr.Button('📂', scale=1)
 
                         btn_run.click(fn=self.deepl_api.translate_deepl,
                                       inputs=[tb_api_key, file_subs, dd_source_lang, dd_target_lang,
                                               cb_is_pro, cb_timestamp],
                                       outputs=[tb_indicator, files_subtitles])
-
-                        btn_openfolder.click(
-                            fn=lambda: self.open_folder(os.path.join(self.args.output_dir, "translations")),
-                            inputs=None,
-                            outputs=None)
 
                         with gr.TabItem(_("NLLB")):  # sub tab2
                             with gr.Row():
@@ -255,7 +243,6 @@ class App:
                             with gr.Row():
                                 tb_indicator = gr.Textbox(label=_("Output"), scale=5)
                                 files_subtitles = gr.Files(label=_("Downloadable output file"), scale=3)
-                                btn_openfolder = gr.Button('📂', scale=1)
                             with gr.Column():
                                 md_vram_table = gr.HTML(NLLB_VRAM_TABLE, elem_id="md_nllb_vram_table")
 
@@ -263,11 +250,6 @@ class App:
                                       inputs=[file_subs, dd_model_size, dd_source_lang, dd_target_lang,
                                               nb_max_length, cb_timestamp],
                                       outputs=[tb_indicator, files_subtitles])
-
-                        btn_openfolder.click(
-                            fn=lambda: self.open_folder(os.path.join(self.args.output_dir, "translations")),
-                            inputs=None,
-                            outputs=None)
 
                     with gr.TabItem(_("BGM Separation")):
                         files_audio = gr.Files(type="filepath", label=_("Upload Audio Files to separate background music"))
@@ -283,25 +265,13 @@ class App:
                         with gr.Column():
                             with gr.Row():
                                 ad_instrumental = gr.Audio(label=_("Instrumental"), scale=8)
-                                btn_open_instrumental_folder = gr.Button('📂', scale=1)
                             with gr.Row():
                                 ad_vocals = gr.Audio(label=_("Vocals"), scale=8)
-                                btn_open_vocals_folder = gr.Button('📂', scale=1)
 
                         btn_run.click(fn=self.whisper_inf.music_separator.separate_files,
                                       inputs=[files_audio, dd_uvr_model_size, dd_uvr_device, nb_uvr_segment_size,
                                               cb_uvr_save_file],
                                       outputs=[ad_instrumental, ad_vocals])
-                        btn_open_instrumental_folder.click(inputs=None,
-                                                           outputs=None,
-                                                           fn=lambda: self.open_folder(os.path.join(
-                                                               self.args.output_dir, "UVR", "instrumental"
-                                                           )))
-                        btn_open_vocals_folder.click(inputs=None,
-                                                     outputs=None,
-                                                     fn=lambda: self.open_folder(os.path.join(
-                                                         self.args.output_dir, "UVR", "vocals"
-                                                     )))
 
         # Launch the app with optional gradio settings
         args = self.args
@@ -320,14 +290,6 @@ class App:
             ssl_certfile=args.ssl_certfile,
             allowed_paths=eval(args.allowed_paths) if args.allowed_paths else None
         )
-
-    @staticmethod
-    def open_folder(folder_path: str):
-        if os.path.exists(folder_path):
-            os.system(f"start {folder_path}")
-        else:
-            os.makedirs(folder_path, exist_ok=True)
-            logger.info(f"The directory path {folder_path} has newly created.")
 
 
 parser = argparse.ArgumentParser()
