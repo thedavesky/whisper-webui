@@ -156,7 +156,8 @@ class BaseTranscriptionPipeline(ABC):
 
             origin_audio = deepcopy(audio)
 
-            if vad_params.vad_filter:
+            use_vad = vad_params.vad_filter
+            if use_vad:
                 progress(0, desc="Filtering silent parts from audio..")
                 vad_options = VadOptions(
                     threshold=vad_params.threshold,
@@ -175,7 +176,7 @@ class BaseTranscriptionPipeline(ABC):
                 if vad_processed.size > 0:
                     audio = vad_processed
                 else:
-                    vad_params.vad_filter = False
+                    use_vad = False
 
             result, elapsed_time_transcription = self.transcribe(
                 audio,
@@ -186,7 +187,7 @@ class BaseTranscriptionPipeline(ABC):
             if whisper_params.enable_offload:
                 self.offload()
 
-            if vad_params.vad_filter:
+            if use_vad:
                 restored_result = self.vad.restore_speech_timestamps(
                     segments=result,
                     speech_chunks=speech_chunks,
