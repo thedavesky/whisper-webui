@@ -82,7 +82,8 @@ class MusicSeparator:
                  device: Optional[str] = None,
                  segment_size: int = 256,
                  save_file: bool = False,
-                 progress: gr.Progress = gr.Progress()) -> tuple[np.ndarray, np.ndarray, List]:
+                 progress: gr.Progress = gr.Progress(),
+                 output_name: Optional[str] = None) -> tuple[np.ndarray, np.ndarray, List]:
         """
         Separate the background music from the audio.
 
@@ -93,6 +94,7 @@ class MusicSeparator:
             segment_size (int): Segment size for the prediction.
             save_file (bool): Whether to save the separated audio to output path or not.
             progress (gr.Progress): Gradio progress indicator.
+            output_name (Optional[str]): Base name of the saved files. Defaults to the input name or a timestamp.
 
         Returns:
             A Tuple of
@@ -115,6 +117,8 @@ class MusicSeparator:
                 timestamp = datetime.now().strftime("%m%d%H%M%S")
                 output_filename, ext = f"UVR-{timestamp}", ".wav"
                 sample_rate = 16000
+            if output_name is not None:
+                output_filename = output_name
 
             model_config = {
                 "segment": segment_size,

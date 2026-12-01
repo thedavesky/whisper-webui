@@ -46,8 +46,8 @@ def test_transcription_endpoint(
                                        f"expected time."
 
     result = completed_task.json()["result"]
-    assert "instrumental_hash" in result and result["instrumental_hash"]
-    assert "vocal_hash" in result and result["vocal_hash"]
+    assert "instrumental_file" in result and result["instrumental_file"]
+    assert "vocal_file" in result and result["vocal_file"]
 
     file_response = fetch_file_response(task_identifier)
     assert file_response.status_code == 200, f"Fetching File Response has failed. Response is: {file_response}"

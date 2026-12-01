@@ -17,7 +17,6 @@ from modules.utils.paths import BACKEND_CACHE_DIR
 from backend.common.audio import read_audio
 from backend.common.models import QueueResponse
 from backend.common.config_loader import load_server_config
-from backend.common.compresser import get_file_hash, find_file_by_hash
 from backend.db.task.models import TaskStatus, TaskType, ResultType
 from backend.db.task.dao import add_task_to_db, update_task_status_in_db, mark_task_failed_on_error
 from .models import BGMSeparationResult
@@ -61,7 +60,8 @@ def run_bgm_separation(
         device=params.uvr_device,
         segment_size=params.segment_size,
         save_file=True,
-        progress=gr.Progress()
+        progress=gr.Progress(),
+        output_name=identifier  # Unique per task, so parallel jobs don't share files
     )
     instrumental_path, vocal_path = filepaths
     elapsed_time = (datetime.utcnow() - start_time).total_seconds()
@@ -72,8 +72,8 @@ def run_bgm_separation(
             "uuid": identifier,
             "status": TaskStatus.COMPLETED,
             "result": BGMSeparationResult(
-                instrumental_hash=get_file_hash(instrumental_path),
-                vocal_hash=get_file_hash(vocal_path)
+                instrumental_file=os.path.basename(instrumental_path),
+                vocal_file=os.path.basename(vocal_path)
             ).model_dump(),
             "result_type": ResultType.FILEPATH,
             "updated_at": datetime.utcnow(),
