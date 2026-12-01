@@ -17,6 +17,19 @@ logger = get_logger()
 
 try:
     from uvr.models import MDX, Demucs, VrNetwork, MDXC
+    import uvr.models as _uvr_models
+
+    _uvr_download_model = _uvr_models.download_model
+
+    def _download_model_if_missing(model_name, model_arch, model_path=None, save_path=None, logger=None):
+        # uvr only looks for cached weights in its package dir, so it re-downloads into model_dir on every load
+        if save_path and model_path and all(
+                os.path.isfile(os.path.join(save_path, url.split("/")[-1])) for url in model_path):
+            return save_path
+        return _uvr_download_model(model_name=model_name, model_arch=model_arch, model_path=model_path,
+                                   save_path=save_path, logger=logger)
+
+    _uvr_models.download_model = _download_model_if_missing
 except Exception as e:
     logger.warning(
         "Failed to import uvr. BGM separation feature will not work. "
