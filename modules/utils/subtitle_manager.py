@@ -434,6 +434,11 @@ def generate_file(
         output_file_name += f"-{timestamp}"
 
     file_path = os.path.join(output_dir, f"{output_file_name}.{output_format}")
+    base_name, counter = output_file_name, 1
+    while os.path.exists(file_path):  # Don't overwrite another input's result with the same name
+        output_file_name = f"{base_name}-{counter}"
+        file_path = os.path.join(output_dir, f"{output_file_name}.{output_format}")
+        counter += 1
     file_writer = get_writer(output_format=output_format, output_dir=output_dir)
 
     if isinstance(file_writer, WriteLRC) and kwargs.get("highlight_words", False):

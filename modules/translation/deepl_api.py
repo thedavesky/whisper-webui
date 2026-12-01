@@ -152,12 +152,12 @@ class DeepLAPI:
                 add_timestamp=add_timestamp
             )
 
-            files_info[file_name] = {"subtitle": subtitle, "path": output_path}
+            files_info[file_path] = {"subtitle": subtitle, "path": output_path}
 
         total_result = ''
-        for file_name, info in files_info.items():
+        for file, info in files_info.items():
             total_result += '------------------------------------\n'
-            total_result += f'{file_name}\n\n'
+            total_result += f'{os.path.basename(file)}\n\n'
             total_result += f'{info["subtitle"]}'
         gr_str = f"Done! Subtitle is in the outputs/translation folder.\n\n{total_result}"
 

@@ -302,13 +302,13 @@ class BaseTranscriptionPipeline(ABC):
                     add_timestamp=add_timestamp,
                     **writer_options
                 )
-                files_info[file_name] = {"subtitle": read_file(file_path), "time_for_task": time_for_task, "path": file_path}
+                files_info[file] = {"subtitle": read_file(file_path), "time_for_task": time_for_task, "path": file_path}
 
             total_result = ''
             total_time = 0
-            for file_name, info in files_info.items():
+            for file, info in files_info.items():
                 total_result += '------------------------------------\n'
-                total_result += f'{file_name}\n\n'
+                total_result += f'{os.path.basename(file)}\n\n'
                 total_result += f'{info["subtitle"]}'
                 total_time += info["time_for_task"]
 
