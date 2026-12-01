@@ -57,7 +57,7 @@ class MusicSeparator:
         vocals_output_dir = os.path.join(self.output_dir, "vocals")
         os.makedirs(instrumental_output_dir, exist_ok=True)
         os.makedirs(vocals_output_dir, exist_ok=True)
-        self.available_models = ["UVR-MDX-NET-Inst_HQ_4", "UVR-MDX-NET-Inst_3", "UVR-MDX-NET-Voc_FT"]
+        self.available_models = ["UVR-MDX-NET-Voc_FT", "UVR-MDX-NET-Inst_HQ_4", "UVR-MDX-NET-Inst_3"]
         self.default_model = self.available_models[0]
         self.current_model_size = self.default_model
         self.model_config = {
@@ -115,6 +115,8 @@ class MusicSeparator:
             A Tuple of
             np.ndarray: Instrumental numpy arrays.
             np.ndarray: Vocals numpy arrays.
+            The model predicts its primary stem and the other one is the residual (mix - primary):
+            Voc_FT predicts vocals, the Inst models predict instrumental.
             file_paths: List of file paths where the separated audio is saved. Return empty when save_file is False.
             int: Sample rate of the separated audio.
         """

@@ -196,7 +196,7 @@ class BGMSeparationParams(BaseParams):
     """Background music separation parameters"""
     is_separate_bgm: bool = Field(default=False, description="Enable background music separation")
     uvr_model_size: str = Field(
-        default="UVR-MDX-NET-Inst_HQ_4",
+        default="UVR-MDX-NET-Voc_FT",
         description="UVR model size"
     )
     uvr_device: str = Field(default="cuda", description="Device to run UVR model.")
@@ -229,9 +229,9 @@ class BGMSeparationParams(BaseParams):
             ),
             gr.Dropdown(
                 label=_("Model"),
-                choices=["UVR-MDX-NET-Inst_HQ_4",
-                         "UVR-MDX-NET-Inst_3",
-                         "UVR-MDX-NET-Voc_FT"] if available_models is None else available_models,
+                choices=["UVR-MDX-NET-Voc_FT",
+                         "UVR-MDX-NET-Inst_HQ_4",
+                         "UVR-MDX-NET-Inst_3"] if available_models is None else available_models,
                 value=defaults.get("uvr_model_size", cls.__fields__["uvr_model_size"].default),
             ),
             gr.Dropdown(
