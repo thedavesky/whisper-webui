@@ -554,7 +554,7 @@ class BaseTranscriptionPipeline(ABC):
             pass
         elif params.whisper.lang == AUTOMATIC_DETECTION:
             params.whisper.lang = None
-        else:
+        elif params.whisper.lang not in whisper.tokenizer.LANGUAGES:  # Already a code like "en" (REST API)
             language_code_dict = {value: key for key, value in whisper.tokenizer.LANGUAGES.items()}
             params.whisper.lang = language_code_dict[params.whisper.lang]
 
