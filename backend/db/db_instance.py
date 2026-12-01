@@ -14,7 +14,9 @@ from backend.common.config_loader import read_env
 @functools.lru_cache
 def init_db():
     db_url = read_env("DB_URL", "sqlite:///backend/records.db")
-    engine = create_engine(db_url, connect_args={"check_same_thread": False})
+    # check_same_thread is a SQLite-only option
+    connect_args = {"check_same_thread": False} if db_url.startswith("sqlite") else {}
+    engine = create_engine(db_url, connect_args=connect_args)
     SQLModel.metadata.create_all(engine)
     return sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
