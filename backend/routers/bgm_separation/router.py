@@ -19,7 +19,7 @@ from backend.common.models import QueueResponse
 from backend.common.config_loader import load_server_config
 from backend.common.compresser import get_file_hash, find_file_by_hash
 from backend.db.task.models import TaskStatus, TaskType, ResultType
-from backend.db.task.dao import add_task_to_db, update_task_status_in_db
+from backend.db.task.dao import add_task_to_db, update_task_status_in_db, mark_task_failed_on_error
 from .models import BGMSeparationResult
 
 
@@ -39,6 +39,7 @@ def get_bgm_separation_inferencer() -> 'MusicSeparator':
     return inferencer
 
 
+@mark_task_failed_on_error
 def run_bgm_separation(
     audio: np.ndarray,
     params: BGMSeparationParams,

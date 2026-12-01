@@ -1,3 +1,5 @@
+import functools
+from datetime import datetime
 from typing import Dict, Any
 from sqlalchemy.orm import Session
 from fastapi import Depends
@@ -92,3 +94,23 @@ def delete_task_from_db(identifier: str, session: Session):
     else:
         # If the task does not exist, return False
         return False
+
+
+def mark_task_failed_on_error(func):
+    """Mark the task as failed with the error message if the wrapped background job raises."""
+    @functools.wraps(func)
+    def wrapper(*args, identifier: str, **kwargs):
+        try:
+            return func(*args, identifier=identifier, **kwargs)
+        except Exception as e:
+            update_task_status_in_db(
+                identifier=identifier,
+                update_data={
+                    "uuid": identifier,
+                    "status": TaskStatus.FAILED,
+                    "error": str(e),
+                    "updated_at": datetime.utcnow()
+                },
+            )
+            raise
+    return wrapper

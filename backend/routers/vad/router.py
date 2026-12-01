@@ -13,7 +13,7 @@ from modules.vad.silero_vad import SileroVAD
 from modules.whisper.data_classes import VadParams
 from backend.common.audio import read_audio
 from backend.common.models import QueueResponse
-from backend.db.task.dao import add_task_to_db, update_task_status_in_db
+from backend.db.task.dao import add_task_to_db, update_task_status_in_db, mark_task_failed_on_error
 from backend.db.task.models import TaskStatus, TaskType
 
 vad_router = APIRouter(prefix="/vad", tags=["Voice Activity Detection"])
@@ -26,6 +26,7 @@ def get_vad_model() -> SileroVAD:
     return inferencer
 
 
+@mark_task_failed_on_error
 def run_vad(
     audio: np.ndarray,
     params: VadOptions,
