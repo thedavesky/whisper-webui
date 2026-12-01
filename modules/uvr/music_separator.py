@@ -60,10 +60,7 @@ class MusicSeparator:
         self.available_models = ["UVR-MDX-NET-Voc_FT", "UVR-MDX-NET-Inst_HQ_4", "UVR-MDX-NET-Inst_3"]
         self.default_model = self.available_models[0]
         self.current_model_size = self.default_model
-        self.model_config = {
-            "segment": 256,
-            "split": True
-        }
+        self.model_config = {"segment_size": 256}
 
     def update_model(self,
                      model_name: str = "UVR-MDX-NET-Inst_1",
@@ -81,12 +78,11 @@ class MusicSeparator:
             device = self.device
 
         self.device = device
-        self.model_config = {
-            "segment": segment_size,
-            "split": True
-        }
+        self.model_config = {"segment_size": segment_size}
+        self.current_model_size = model_name
+        # Copy: uvr adds keys to other_metadata, which would break the reload check in separate()
         self.model = MDX(name=model_name,
-                         other_metadata=self.model_config,
+                         other_metadata=dict(self.model_config),
                          device=self.device,
                          logger=None,
                          model_dir=self.model_dir)
@@ -143,10 +139,7 @@ class MusicSeparator:
             if output_name is not None:
                 output_filename = output_name
 
-            model_config = {
-                "segment": segment_size,
-                "split": True
-            }
+            model_config = {"segment_size": segment_size}
 
             if (self.model is None or
                     self.current_model_size != model_name or
