@@ -1,6 +1,5 @@
 # Ported from https://github.com/openai/whisper/blob/main/whisper/utils.py
 
-import json
 import os
 import re
 import sys
@@ -103,6 +102,8 @@ class WriteTXT(ResultWriter):
         self, result: Union[Dict, List[Segment]], file: TextIO, options: Optional[dict] = None, **kwargs
     ):
         for segment in result["segments"]:
+            if segment["text"] is None:
+                continue
             print(segment["text"].strip(), file=file, flush=True)
 
     def to_segments(self, file_path: str):
@@ -229,7 +230,7 @@ class SubtitlesWriter(ResultWriter):
                     lrc_aligned_words = ' '.join(lrc_aligned_words)
                     yield None, None, lrc_aligned_words
 
-                else:
+                elif not highlight_words:
                     yield subtitle_start, subtitle_end, subtitle_text
         else:
             for segment in result["segments"]:
@@ -346,9 +347,8 @@ class WriteLRC(SubtitlesWriter):
                 parts = [part.strip() for part in parts if part]
 
                 for i, part in enumerate(parts):
-                    sentence_i = i%2
-                    if sentence_i == 1:
-                        start_str, text, end_str = parts[sentence_i-1], parts[sentence_i], parts[sentence_i+1]
+                    if i % 2 == 1 and i + 1 < len(parts):
+                        start_str, text, end_str = parts[i-1], parts[i], parts[i+1]
                         start_str, end_str = start_str.replace("[", "").replace("]", ""), end_str.replace("[", "").replace("]", "")
                         start, end = time_str_to_seconds(start_str, self.decimal_marker), time_str_to_seconds(end_str, self.decimal_marker)
 
@@ -361,37 +361,6 @@ class WriteLRC(SubtitlesWriter):
         return segments
 
 
-class WriteTSV(ResultWriter):
-    """
-    Write a transcript to a file in TSV (tab-separated values) format containing lines like:
-    <start time in integer milliseconds>\t<end time in integer milliseconds>\t<transcript text>
-
-    Using integer milliseconds as start and end times means there's no chance of interference from
-    an environment setting a language encoding that causes the decimal in a floating point number
-    to appear as a comma; also is faster and more efficient to parse & store, e.g., in C++.
-    """
-
-    extension: str = "tsv"
-
-    def write_result(
-        self, result: dict, file: TextIO, options: Optional[dict] = None, **kwargs
-    ):
-        print("start", "end", "text", sep="\t", file=file)
-        for segment in result["segments"]:
-            print(round(1000 * segment["start"]), file=file, end="\t")
-            print(round(1000 * segment["end"]), file=file, end="\t")
-            print(segment["text"].strip().replace("\t", " "), file=file, flush=True)
-
-
-class WriteJSON(ResultWriter):
-    extension: str = "json"
-
-    def write_result(
-        self, result: dict, file: TextIO, options: Optional[dict] = None, **kwargs
-    ):
-        json.dump(result, file)
-
-
 def get_writer(
     output_format: str, output_dir: str
 ) -> Callable[[dict, TextIO, dict], None]:
@@ -401,21 +370,8 @@ def get_writer(
         "txt": WriteTXT,
         "vtt": WriteVTT,
         "srt": WriteSRT,
-        "tsv": WriteTSV,
-        "json": WriteJSON,
         "lrc": WriteLRC
     }
-
-    if output_format == "all":
-        all_writers = [writer(output_dir) for writer in writers.values()]
-
-        def write_all(
-            result: dict, file: TextIO, options: Optional[dict] = None, **kwargs
-        ):
-            for writer in all_writers:
-                writer(result, file, options, **kwargs)
-
-        return write_all
 
     return writers[output_format](output_dir)
 
@@ -432,6 +388,11 @@ def generate_file(
         output_file_name += f"-{timestamp}"
 
     file_path = os.path.join(output_dir, f"{output_file_name}.{output_format}")
+    base_name, counter = output_file_name, 1
+    while os.path.exists(file_path):  # Don't overwrite another input's result with the same name
+        output_file_name = f"{base_name}-{counter}"
+        file_path = os.path.join(output_dir, f"{output_file_name}.{output_format}")
+        counter += 1
     file_writer = get_writer(output_format=output_format, output_dir=output_dir)
 
     if isinstance(file_writer, WriteLRC) and kwargs.get("highlight_words", False):

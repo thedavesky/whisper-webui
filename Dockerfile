@@ -11,7 +11,9 @@ COPY requirements.txt .
 
 RUN python3 -m venv venv && \
     . venv/bin/activate && \
-    pip install -U -r requirements.txt
+    pip install -U pip && \
+    echo 'setuptools<81' > venv/build-constraints.txt && \
+    PIP_BUILD_CONSTRAINT=venv/build-constraints.txt pip install -U -r requirements.txt
 
 
 FROM debian:bookworm-slim AS runtime

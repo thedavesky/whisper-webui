@@ -19,7 +19,8 @@ from backend.common.config_loader import load_server_config
 from backend.db.task.dao import (
     add_task_to_db,
     get_db_session,
-    update_task_status_in_db
+    update_task_status_in_db,
+    mark_task_failed_on_error
 )
 from backend.db.task.models import TaskStatus, TaskType
 
@@ -53,6 +54,7 @@ def get_pipeline() -> 'FasterWhisperInference':
     return inferencer
 
 
+@mark_task_failed_on_error
 def run_transcription(
     audio: np.ndarray,
     params: TranscriptionPipelineParams,

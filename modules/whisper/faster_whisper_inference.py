@@ -6,7 +6,6 @@ import torch
 from typing import BinaryIO, Union, Tuple, List, Callable
 import faster_whisper
 from faster_whisper.vad import VadOptions
-import ast
 import ctranslate2
 import whisper
 import gradio as gr
@@ -81,6 +80,7 @@ class FasterWhisperInference(BaseTranscriptionPipeline):
             best_of=params.best_of,
             patience=params.patience,
             temperature=params.temperature,
+            condition_on_previous_text=params.condition_on_previous_text,
             initial_prompt=params.initial_prompt,
             compression_ratio_threshold=params.compression_ratio_threshold,
             length_penalty=params.length_penalty,
@@ -193,13 +193,3 @@ class FasterWhisperInference(BaseTranscriptionPipeline):
             return "cuda"
         else:
             return "auto"
-
-    @staticmethod
-    def format_suppress_tokens_str(suppress_tokens_str: str) -> List[int]:
-        try:
-            suppress_tokens = ast.literal_eval(suppress_tokens_str)
-            if not isinstance(suppress_tokens, list) or not all(isinstance(item, int) for item in suppress_tokens):
-                raise ValueError("Invalid Suppress Tokens. The value must be type of List[int]")
-            return suppress_tokens
-        except Exception as e:
-            raise ValueError("Invalid Suppress Tokens. The value must be type of List[int]")

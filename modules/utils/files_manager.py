@@ -1,7 +1,5 @@
 import os
-import fnmatch
 from ruamel.yaml import YAML
-from gradio.utils import NamedString
 
 from modules.utils.paths import DEFAULT_PARAMETERS_CONFIG_PATH
 
@@ -46,50 +44,13 @@ def load_yaml(path: str = DEFAULT_PARAMETERS_CONFIG_PATH, use_fallback: bool = T
         raise RuntimeError(f"All attempted encodings ({['utf-8'] + FALLBACK_ENCODINGS}) failed to load {path}.")
 
 
-def save_yaml(data: dict, path: str = DEFAULT_PARAMETERS_CONFIG_PATH):
-    yaml = YAML(typ="safe")
-    yaml.map_indent = 2
-    yaml.sequence_indent = 4
-    yaml.sequence_dash_offset = 2
-    yaml.preserve_quotes = True
-    yaml.default_flow_style = False
-    yaml.sort_base_mapping_type_on_output = False
-
-    with open(path, 'w', encoding='utf-8') as file:
-        yaml.dump(data, file)
-    return path
-
-
 def get_media_files(folder_path, include_sub_directory=False):
-    media_extensions = ['*' + extension for extension in MEDIA_EXTENSION]
-
-    media_files = []
-
     if include_sub_directory:
-        for root, _, files in os.walk(folder_path):
-            for extension in media_extensions:
-                media_files.extend(
-                    os.path.join(root, file) for file in fnmatch.filter(files, extension)
-                    if os.path.exists(os.path.join(root, file))
-                )
+        files = [os.path.join(root, file) for root, _, names in os.walk(folder_path) for file in names]
     else:
-        for extension in media_extensions:
-            media_files.extend(
-                os.path.join(folder_path, file) for file in fnmatch.filter(os.listdir(folder_path), extension)
-                if os.path.isfile(os.path.join(folder_path, file)) and os.path.exists(os.path.join(folder_path, file))
-            )
+        files = [os.path.join(folder_path, file) for file in os.listdir(folder_path)]
 
-    return media_files
-
-
-def format_gradio_files(files: list):
-    if not files:
-        return files
-
-    gradio_files = []
-    for file in files:
-        gradio_files.append(NamedString(file))
-    return gradio_files
+    return [f for f in files if os.path.isfile(f) and os.path.splitext(f)[1].lower() in MEDIA_EXTENSION]
 
 
 def is_video(file_path):

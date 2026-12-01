@@ -1,9 +1,11 @@
+import functools
+from datetime import datetime
 from typing import Dict, Any
 from sqlalchemy.orm import Session
 from fastapi import Depends
 
 from ..db_instance import handle_database_errors, get_db_session
-from .models import Task, TasksResult, TaskStatus
+from .models import Task, TaskStatus
 
 
 @handle_database_errors
@@ -70,25 +72,21 @@ def get_task_status_from_db(
         return None
 
 
-@handle_database_errors
-def get_all_tasks_status_from_db(session: Session):
-    """Get all tasks from db"""
-    columns = [Task.uuid, Task.status, Task.task_type]
-    query = session.query(*columns)
-    tasks = [task for task in query]
-    return TasksResult(tasks=tasks)
-
-
-@handle_database_errors
-def delete_task_from_db(identifier: str, session: Session):
-    """Delete task from db"""
-    task = session.query(Task).filter(Task.uuid == identifier).first()
-
-    if task:
-        # If the task exists, delete it from the database
-        session.delete(task)
-        session.commit()
-        return True
-    else:
-        # If the task does not exist, return False
-        return False
+def mark_task_failed_on_error(func):
+    """Mark the task as failed with the error message if the wrapped background job raises."""
+    @functools.wraps(func)
+    def wrapper(*args, identifier: str, **kwargs):
+        try:
+            return func(*args, identifier=identifier, **kwargs)
+        except Exception as e:
+            update_task_status_in_db(
+                identifier=identifier,
+                update_data={
+                    "uuid": identifier,
+                    "status": TaskStatus.FAILED,
+                    "error": str(e),
+                    "updated_at": datetime.utcnow()
+                },
+            )
+            raise
+    return wrapper

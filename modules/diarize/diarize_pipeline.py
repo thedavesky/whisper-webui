@@ -89,10 +89,3 @@ def assign_word_speakers(diarize_df, transcript_result, fill_nearest=False):
                         word["speaker"] = word_speaker
 
     return {"segments": transcript_segments}
-
-
-class DiarizationSegment:
-    def __init__(self, start, end, speaker=None):
-        self.start = start
-        self.end = end
-        self.speaker = speaker

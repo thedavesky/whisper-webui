@@ -4,8 +4,8 @@ from typing import List, Union, BinaryIO, Optional, Tuple
 import numpy as np
 import time
 import logging
-import gc
 
+from modules.utils.device_manager import get_device, free_device_memory
 from modules.utils.paths import DIARIZATION_MODELS_DIR
 from modules.diarize.diarize_pipeline import DiarizationPipeline, assign_word_speakers
 from modules.diarize.audio_loader import load_audio
@@ -16,7 +16,7 @@ class Diarizer:
     def __init__(self,
                  model_dir: str = DIARIZATION_MODELS_DIR
                  ):
-        self.device = self.get_device()
+        self.device = get_device()
         self.available_device = self.get_available_device()
         self.compute_type = "float16"
         self.model_dir = model_dir
@@ -101,18 +101,10 @@ class Diarizer:
             Device for diarization.
         """
         if device is None:
-            device = self.get_device()
+            device = get_device()
         self.device = device
 
-        os.makedirs(self.model_dir, exist_ok=True)
-
-        if (not os.listdir(self.model_dir) and
-                not use_auth_token):
-            print(
-                "\nFailed to diarize. You need huggingface token and agree to their requirements to download the diarization model.\n"
-                "Go to \"https://huggingface.co/pyannote/speaker-diarization-3.1\" and follow their instructions to download the model.\n"
-            )
-            return
+        self.check_auth_token(use_auth_token)
 
         logger = logging.getLogger("speechbrain.utils.train_logger")
         # Disable redundant torchvision warning message
@@ -124,30 +116,21 @@ class Diarizer:
         )
         logger.disabled = False
 
+    def check_auth_token(self, use_auth_token: Optional[str] = None):
+        """Raise if the diarization model is not downloaded yet and there is no token to download it."""
+        os.makedirs(self.model_dir, exist_ok=True)
+        if not os.listdir(self.model_dir) and not use_auth_token:
+            raise ValueError(
+                "Diarization needs a Hugging Face token with READ permission to download the model the first time. "
+                "Go to \"https://huggingface.co/pyannote/speaker-diarization-3.1\" and follow their instructions."
+            )
+
     def offload(self):
         """Offload the model and free up the memory"""
         if self.pipe is not None:
             del self.pipe
             self.pipe = None
-        if self.device == "cuda":
-            torch.cuda.empty_cache()
-            torch.cuda.reset_max_memory_allocated()
-        if self.device == "xpu":
-            torch.xpu.empty_cache()
-            torch.xpu.reset_accumulated_memory_stats()
-            torch.xpu.reset_peak_memory_stats()
-        gc.collect()
-
-    @staticmethod
-    def get_device():
-        if torch.cuda.is_available():
-            return "cuda"
-        if torch.xpu.is_available():
-            return "xpu"
-        elif torch.backends.mps.is_available():
-            return "mps"
-        else:
-            return "cpu"
+        free_device_memory(self.device)
 
     @staticmethod
     def get_available_device():

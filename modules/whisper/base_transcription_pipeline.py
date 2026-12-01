@@ -8,18 +8,19 @@ from typing import BinaryIO, Union, Tuple, List, Callable
 import numpy as np
 from datetime import datetime
 from faster_whisper.vad import VadOptions
-import gc
+import threading
 from copy import deepcopy
 import time
 
 from modules.uvr.music_separator import MusicSeparator
-from modules.utils.paths import (WHISPER_MODELS_DIR, DIARIZATION_MODELS_DIR, OUTPUT_DIR, DEFAULT_PARAMETERS_CONFIG_PATH,
+from modules.utils.paths import (WHISPER_MODELS_DIR, DIARIZATION_MODELS_DIR, OUTPUT_DIR,
                                  UVR_MODELS_DIR)
 from modules.utils.constants import *
 from modules.utils.logger import get_logger
 from modules.utils.subtitle_manager import *
 from modules.utils.youtube_manager import get_ytdata, get_ytaudio
-from modules.utils.files_manager import get_media_files, format_gradio_files, load_yaml, save_yaml, read_file
+from modules.utils.files_manager import get_media_files, read_file
+from modules.utils.device_manager import get_device, free_device_memory
 from modules.utils.audio_manager import validate_audio
 from modules.whisper.data_classes import *
 from modules.diarize.diarizer import Diarizer
@@ -50,6 +51,8 @@ class BaseTranscriptionPipeline(ABC):
         )
 
         self.model = None
+        # One job at a time: jobs share (and offload) the same model
+        self._lock = threading.Lock()
         self.current_model_size = None
         self.available_models = whisper.available_models()
         self.available_langs = sorted(list(whisper.tokenizer.LANGUAGES.values()))
@@ -115,103 +118,98 @@ class BaseTranscriptionPipeline(ABC):
         elapsed_time: float
             elapsed time for running
         """
-        start_time = time.time()
+        with self._lock:
+            start_time = time.time()
 
-        if not validate_audio(audio):
-            return [Segment()], 0
+            if not validate_audio(audio):
+                return [Segment()], 0
 
-        params = TranscriptionPipelineParams.from_list(list(pipeline_params))
-        params = self.validate_gradio_values(params)
-        bgm_params, vad_params, whisper_params, diarization_params = params.bgm_separation, params.vad, params.whisper, params.diarization
+            params = TranscriptionPipelineParams.from_list(list(pipeline_params))
+            params = self.validate_gradio_values(params)
+            bgm_params, vad_params, whisper_params, diarization_params = params.bgm_separation, params.vad, params.whisper, params.diarization
+            hf_token = diarization_params.hf_token or os.environ.get("HF_TOKEN")
+            if diarization_params.is_diarize:
+                # Fail before spending minutes on transcription
+                self.diarizer.check_auth_token(hf_token)
 
-        if bgm_params.is_separate_bgm:
-            music, audio, _ = self.music_separator.separate(
-                audio=audio,
-                model_name=bgm_params.uvr_model_size,
-                device=bgm_params.uvr_device,
-                segment_size=bgm_params.segment_size,
-                save_file=bgm_params.save_file,
-                progress=progress
-            )
+            if bgm_params.is_separate_bgm:
+                music, audio, _, origin_sample_rate = self.music_separator.separate(
+                    audio=audio,
+                    model_name=bgm_params.uvr_model_size,
+                    device=bgm_params.uvr_device,
+                    segment_size=bgm_params.segment_size,
+                    save_file=bgm_params.save_file,
+                    progress=progress
+                )
 
-            if audio.ndim >= 2:
-                audio = audio.mean(axis=1)
-                if self.music_separator.audio_info is None:
-                    origin_sample_rate = 16000
+                if audio.ndim >= 2:
+                    audio = audio.mean(axis=1)
+                    audio = self.resample_audio(audio=audio, original_sample_rate=origin_sample_rate)
+
+                if bgm_params.enable_offload:
+                    self.music_separator.offload()
+
+            origin_audio = deepcopy(audio)
+
+            use_vad = vad_params.vad_filter
+            if use_vad:
+                progress(0, desc="Filtering silent parts from audio..")
+                vad_options = VadOptions(
+                    threshold=vad_params.threshold,
+                    min_speech_duration_ms=vad_params.min_speech_duration_ms,
+                    max_speech_duration_s=vad_params.max_speech_duration_s,
+                    min_silence_duration_ms=vad_params.min_silence_duration_ms,
+                    speech_pad_ms=vad_params.speech_pad_ms
+                )
+
+                vad_processed, speech_chunks = self.vad.run(
+                    audio=audio,
+                    vad_parameters=vad_options,
+                    progress=progress
+                )
+
+                if vad_processed.size > 0:
+                    audio = vad_processed
                 else:
-                    origin_sample_rate = self.music_separator.audio_info.sample_rate
-                audio = self.resample_audio(audio=audio, original_sample_rate=origin_sample_rate)
+                    use_vad = False
 
-            if bgm_params.enable_offload:
-                self.music_separator.offload()
-            elapsed_time_bgm_sep = time.time() - start_time
-
-        origin_audio = deepcopy(audio)
-
-        if vad_params.vad_filter:
-            progress(0, desc="Filtering silent parts from audio..")
-            vad_options = VadOptions(
-                threshold=vad_params.threshold,
-                min_speech_duration_ms=vad_params.min_speech_duration_ms,
-                max_speech_duration_s=vad_params.max_speech_duration_s,
-                min_silence_duration_ms=vad_params.min_silence_duration_ms,
-                speech_pad_ms=vad_params.speech_pad_ms
+            result, elapsed_time_transcription = self.transcribe(
+                audio,
+                progress,
+                progress_callback,
+                *whisper_params.to_list()
             )
+            if whisper_params.enable_offload:
+                self.offload()
 
-            vad_processed, speech_chunks = self.vad.run(
-                audio=audio,
-                vad_parameters=vad_options,
-                progress=progress
-            )
+            if use_vad:
+                restored_result = self.vad.restore_speech_timestamps(
+                    segments=result,
+                    speech_chunks=speech_chunks,
+                )
+                if restored_result:
+                    result = restored_result
+                else:
+                    logger.info("VAD detected no speech segments in the audio.")
 
-            if vad_processed.size > 0:
-                audio = vad_processed
-            else:
-                vad_params.vad_filter = False
+            if diarization_params.is_diarize:
+                progress(0.99, desc="Diarizing speakers..")
+                result, elapsed_time_diarization = self.diarizer.run(
+                    audio=origin_audio,
+                    use_auth_token=hf_token,
+                    transcribed_result=result,
+                    device=diarization_params.diarization_device
+                )
+                if diarization_params.enable_offload:
+                    self.diarizer.offload()
 
-        result, elapsed_time_transcription = self.transcribe(
-            audio,
-            progress,
-            progress_callback,
-            *whisper_params.to_list()
-        )
-        if whisper_params.enable_offload:
-            self.offload()
+            if not result:
+                logger.info(f"Whisper did not detected any speech segments in the audio.")
+                result = [Segment()]
 
-        if vad_params.vad_filter:
-            restored_result = self.vad.restore_speech_timestamps(
-                segments=result,
-                speech_chunks=speech_chunks,
-            )
-            if restored_result:
-                result = restored_result
-            else:
-                logger.info("VAD detected no speech segments in the audio.")
-
-        if diarization_params.is_diarize:
-            progress(0.99, desc="Diarizing speakers..")
-            result, elapsed_time_diarization = self.diarizer.run(
-                audio=origin_audio,
-                use_auth_token=diarization_params.hf_token if diarization_params.hf_token else os.environ.get("HF_TOKEN"),
-                transcribed_result=result,
-                device=diarization_params.diarization_device
-            )
-            if diarization_params.enable_offload:
-                self.diarizer.offload()
-
-        self.cache_parameters(
-            params=params,
-            file_format=file_format,
-            add_timestamp=add_timestamp
-        )
-
-        if not result:
-            logger.info(f"Whisper did not detected any speech segments in the audio.")
-            result = [Segment()]
-
-        progress(1.0, desc="Finished.")
-        total_elapsed_time = time.time() - start_time
-        return result, total_elapsed_time
+            progress(1.0, desc="Finished.")
+            total_elapsed_time = time.time() - start_time
+            return result, total_elapsed_time
 
     def transcribe_file(self,
                         files: Optional[List] = None,
@@ -299,13 +297,13 @@ class BaseTranscriptionPipeline(ABC):
                     add_timestamp=add_timestamp,
                     **writer_options
                 )
-                files_info[file_name] = {"subtitle": read_file(file_path), "time_for_task": time_for_task, "path": file_path}
+                files_info[file] = {"subtitle": read_file(file_path), "time_for_task": time_for_task, "path": file_path}
 
             total_result = ''
             total_time = 0
-            for file_name, info in files_info.items():
+            for file, info in files_info.items():
                 total_result += '------------------------------------\n'
-                total_result += f'{file_name}\n\n'
+                total_result += f'{os.path.basename(file)}\n\n'
                 total_result += f'{info["subtitle"]}'
                 total_time += info["time_for_task"]
 
@@ -469,14 +467,7 @@ class BaseTranscriptionPipeline(ABC):
         if self.model is not None:
             del self.model
             self.model = None
-        if self.device == "cuda":
-            torch.cuda.empty_cache()
-            torch.cuda.reset_max_memory_allocated()
-        if self.device == "xpu":
-            torch.xpu.empty_cache()
-            torch.xpu.reset_accumulated_memory_stats()
-            torch.xpu.reset_peak_memory_stats()
-        gc.collect()
+        free_device_memory(self.device)
 
     @staticmethod
     def format_time(elapsed_time: float) -> str:
@@ -507,17 +498,11 @@ class BaseTranscriptionPipeline(ABC):
 
     @staticmethod
     def get_device():
-        if torch.cuda.is_available():
-            return "cuda"
-        if torch.xpu.is_available():
-            return "xpu"
-        elif torch.backends.mps.is_available():
-            if not BaseTranscriptionPipeline.is_sparse_api_supported():
-                # Device `SparseMPS` is not supported for now. See : https://github.com/pytorch/pytorch/issues/87886
-                return "cpu"
-            return "mps"
-        else:
+        device = get_device()
+        if device == "mps" and not BaseTranscriptionPipeline.is_sparse_api_supported():
+            # Device `SparseMPS` is not supported for now. See : https://github.com/pytorch/pytorch/issues/87886
             return "cpu"
+        return device
 
     @staticmethod
     def is_sparse_api_supported():
@@ -537,16 +522,6 @@ class BaseTranscriptionPipeline(ABC):
             return False
 
     @staticmethod
-    def remove_input_files(file_paths: List[str]):
-        """Remove gradio cached files"""
-        if not file_paths:
-            return
-
-        for file_path in file_paths:
-            if file_path and os.path.exists(file_path):
-                os.remove(file_path)
-
-    @staticmethod
     def validate_gradio_values(params: TranscriptionPipelineParams):
         """
         Validate gradio specific values that can't be displayed as None in the UI.
@@ -556,7 +531,7 @@ class BaseTranscriptionPipeline(ABC):
             pass
         elif params.whisper.lang == AUTOMATIC_DETECTION:
             params.whisper.lang = None
-        else:
+        elif params.whisper.lang not in whisper.tokenizer.LANGUAGES:  # Already a code like "en" (REST API)
             language_code_dict = {value: key for key, value in whisper.tokenizer.LANGUAGES.items()}
             params.whisper.lang = language_code_dict[params.whisper.lang]
 
@@ -575,36 +550,6 @@ class BaseTranscriptionPipeline(ABC):
         if params.vad.max_speech_duration_s == GRADIO_NONE_NUMBER_MAX:
             params.vad.max_speech_duration_s = float('inf')
         return params
-
-    @staticmethod
-    def cache_parameters(
-        params: TranscriptionPipelineParams,
-        file_format: str = "SRT",
-        add_timestamp: bool = True
-    ):
-        """Cache parameters to the yaml file"""
-        cached_params = load_yaml(DEFAULT_PARAMETERS_CONFIG_PATH)
-        param_to_cache = params.to_dict()
-
-        cached_yaml = {**cached_params, **param_to_cache}
-        cached_yaml["whisper"]["add_timestamp"] = add_timestamp
-        cached_yaml["whisper"]["file_format"] = file_format
-
-        supress_token = cached_yaml["whisper"].get("suppress_tokens", None)
-        if supress_token and isinstance(supress_token, list):
-            cached_yaml["whisper"]["suppress_tokens"] = str(supress_token)
-
-        if cached_yaml["whisper"].get("lang", None) is None:
-            cached_yaml["whisper"]["lang"] = AUTOMATIC_DETECTION.unwrap()
-        else:
-            language_dict = whisper.tokenizer.LANGUAGES
-            cached_yaml["whisper"]["lang"] = language_dict[cached_yaml["whisper"]["lang"]]
-
-        if cached_yaml["vad"].get("max_speech_duration_s", float('inf')) == float('inf'):
-            cached_yaml["vad"]["max_speech_duration_s"] = GRADIO_NONE_NUMBER_MAX
-
-        if cached_yaml is not None and cached_yaml:
-            save_yaml(cached_yaml, DEFAULT_PARAMETERS_CONFIG_PATH)
 
     @staticmethod
     def resample_audio(audio: Union[str, np.ndarray],

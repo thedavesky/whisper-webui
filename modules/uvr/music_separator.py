@@ -3,14 +3,14 @@ import numpy as np
 import torchaudio
 import soundfile as sf
 import os
-import torch
-import gc
+import threading
 import gradio as gr
 from datetime import datetime
 import traceback
 
-from modules.utils.paths import DEFAULT_PARAMETERS_CONFIG_PATH, UVR_MODELS_DIR, UVR_OUTPUT_DIR
-from modules.utils.files_manager import load_yaml, save_yaml, is_video
+from modules.utils.paths import UVR_MODELS_DIR, UVR_OUTPUT_DIR
+from modules.utils.files_manager import is_video
+from modules.utils.device_manager import get_device, free_device_memory
 from modules.diarize.audio_loader import load_audio
 from modules.utils.logger import get_logger
 logger = get_logger()
@@ -30,7 +30,9 @@ class MusicSeparator:
                  model_dir: Optional[str] = UVR_MODELS_DIR,
                  output_dir: Optional[str] = UVR_OUTPUT_DIR):
         self.model = None
-        self.device = self.get_device()
+        # One job at a time: jobs share (and offload) the same model
+        self._lock = threading.Lock()
+        self.device = get_device()
         self.available_devices = ["cpu", "cuda", "xpu", "mps"]
         self.model_dir = model_dir
         self.output_dir = output_dir
@@ -38,7 +40,6 @@ class MusicSeparator:
         vocals_output_dir = os.path.join(self.output_dir, "vocals")
         os.makedirs(instrumental_output_dir, exist_ok=True)
         os.makedirs(vocals_output_dir, exist_ok=True)
-        self.audio_info = None
         self.available_models = ["UVR-MDX-NET-Inst_HQ_4", "UVR-MDX-NET-Inst_3"]
         self.default_model = self.available_models[0]
         self.current_model_size = self.default_model
@@ -79,7 +80,8 @@ class MusicSeparator:
                  device: Optional[str] = None,
                  segment_size: int = 256,
                  save_file: bool = False,
-                 progress: gr.Progress = gr.Progress()) -> tuple[np.ndarray, np.ndarray, List]:
+                 progress: gr.Progress = gr.Progress(),
+                 output_name: Optional[str] = None) -> tuple[np.ndarray, np.ndarray, List, int]:
         """
         Separate the background music from the audio.
 
@@ -90,60 +92,64 @@ class MusicSeparator:
             segment_size (int): Segment size for the prediction.
             save_file (bool): Whether to save the separated audio to output path or not.
             progress (gr.Progress): Gradio progress indicator.
+            output_name (Optional[str]): Base name of the saved files. Defaults to the input name or a timestamp.
 
         Returns:
             A Tuple of
             np.ndarray: Instrumental numpy arrays.
             np.ndarray: Vocals numpy arrays.
             file_paths: List of file paths where the separated audio is saved. Return empty when save_file is False.
+            int: Sample rate of the separated audio.
         """
-        if isinstance(audio, str):
-            output_filename, ext = os.path.basename(audio), ".wav"
-            output_filename, orig_ext = os.path.splitext(output_filename)
+        with self._lock:
+            if isinstance(audio, str):
+                output_filename, ext = os.path.basename(audio), ".wav"
+                output_filename, orig_ext = os.path.splitext(output_filename)
 
-            if is_video(audio):
-                audio = load_audio(audio)
-                sample_rate = 16000
+                if is_video(audio):
+                    audio = load_audio(audio)
+                    sample_rate = 16000
+                else:
+                    sample_rate = torchaudio.info(audio).sample_rate
             else:
-                self.audio_info = torchaudio.info(audio)
-                sample_rate = self.audio_info.sample_rate
-        else:
-            timestamp = datetime.now().strftime("%m%d%H%M%S")
-            output_filename, ext = f"UVR-{timestamp}", ".wav"
-            sample_rate = 16000
+                timestamp = datetime.now().strftime("%m%d%H%M%S")
+                output_filename, ext = f"UVR-{timestamp}", ".wav"
+                sample_rate = 16000
+            if output_name is not None:
+                output_filename = output_name
 
-        model_config = {
-            "segment": segment_size,
-            "split": True
-        }
+            model_config = {
+                "segment": segment_size,
+                "split": True
+            }
 
-        if (self.model is None or
-                self.current_model_size != model_name or
-                self.model_config != model_config or
-                self.model.sample_rate != sample_rate or
-                self.device != device):
-            progress(0, desc="Initializing UVR Model..")
-            self.update_model(
-                model_name=model_name,
-                device=device,
-                segment_size=segment_size
-            )
-            self.model.sample_rate = sample_rate
+            if (self.model is None or
+                    self.current_model_size != model_name or
+                    self.model_config != model_config or
+                    self.model.sample_rate != sample_rate or
+                    self.device != device):
+                progress(0, desc="Initializing UVR Model..")
+                self.update_model(
+                    model_name=model_name,
+                    device=device,
+                    segment_size=segment_size
+                )
+                self.model.sample_rate = sample_rate
 
-        progress(0, desc="Separating background music from the audio.. "
-                         "(It will only display 0% until the job is complete.) ")
-        result = self.model(audio)
-        instrumental, vocals = result["instrumental"].T, result["vocals"].T
+            progress(0, desc="Separating background music from the audio.. "
+                             "(It will only display 0% until the job is complete.) ")
+            result = self.model(audio)
+            instrumental, vocals = result["instrumental"].T, result["vocals"].T
 
-        file_paths = []
-        if save_file:
-            instrumental_output_path = os.path.join(self.output_dir, "instrumental", f"{output_filename}-instrumental{ext}")
-            vocals_output_path = os.path.join(self.output_dir, "vocals", f"{output_filename}-vocals{ext}")
-            sf.write(instrumental_output_path, instrumental, sample_rate, format="WAV")
-            sf.write(vocals_output_path, vocals, sample_rate, format="WAV")
-            file_paths += [instrumental_output_path, vocals_output_path]
+            file_paths = []
+            if save_file:
+                instrumental_output_path = os.path.join(self.output_dir, "instrumental", f"{output_filename}-instrumental{ext}")
+                vocals_output_path = os.path.join(self.output_dir, "vocals", f"{output_filename}-vocals{ext}")
+                sf.write(instrumental_output_path, instrumental, sample_rate, format="WAV")
+                sf.write(vocals_output_path, vocals, sample_rate, format="WAV")
+                file_paths += [instrumental_output_path, vocals_output_path]
 
-        return instrumental, vocals, file_paths
+            return instrumental, vocals, file_paths, sample_rate
 
     def separate_files(self,
                        files: List,
@@ -154,10 +160,8 @@ class MusicSeparator:
                        progress: gr.Progress = gr.Progress()) -> List[str]:
         """Separate the background music from the audio files. Returns only last Instrumental and vocals file paths
         to display into gr.Audio()"""
-        self.cache_parameters(model_size=model_name, segment_size=segment_size)
-
         for file_path in files:
-            instrumental, vocals, file_paths = self.separate(
+            instrumental, vocals, file_paths, _ = self.separate(
                 audio=file_path,
                 model_name=model_name,
                 device=device,
@@ -167,41 +171,10 @@ class MusicSeparator:
             )
         return file_paths
 
-    @staticmethod
-    def get_device():
-        if torch.cuda.is_available():
-            return "cuda"
-        if torch.xpu.is_available():
-            return "xpu"
-        elif torch.backends.mps.is_available():
-            return "mps"
-        else:
-            return "cpu"
-
     def offload(self):
         """Offload the model and free up the memory"""
-        if self.model is not None:
-            del self.model
-            self.model = None
-        if self.device == "cuda":
-            torch.cuda.empty_cache()
-            torch.cuda.reset_max_memory_allocated()
-        if self.device == "xpu":
-            torch.xpu.empty_cache()
-            torch.xpu.reset_accumulated_memory_stats()
-            torch.xpu.reset_peak_memory_stats()
-        gc.collect()
-        self.audio_info = None
-
-    @staticmethod
-    def cache_parameters(model_size: str,
-                         segment_size: int):
-        cached_params = load_yaml(DEFAULT_PARAMETERS_CONFIG_PATH)
-        cached_uvr_params = cached_params["bgm_separation"]
-        uvr_params_to_cache = {
-            "model_size": model_size,
-            "segment_size": segment_size
-        }
-        cached_uvr_params = {**cached_uvr_params, **uvr_params_to_cache}
-        cached_params["bgm_separation"] = cached_uvr_params
-        save_yaml(cached_params, DEFAULT_PARAMETERS_CONFIG_PATH)
+        with self._lock:
+            if self.model is not None:
+                del self.model
+                self.model = None
+            free_device_memory(self.device)
