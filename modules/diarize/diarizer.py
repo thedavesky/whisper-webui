@@ -75,6 +75,25 @@ class Diarizer:
             speaker = "None"
             if "speaker" in segment:
                 speaker = segment["speaker"]
+
+            words = segment.get("words") or []
+            if any("speaker" in word for word in words):
+                # Split where the word-level speaker changes; a word without one keeps the previous speaker
+                groups = []
+                for word in words:
+                    word_speaker = word.get("speaker", groups[-1][0] if groups else speaker)
+                    if groups and groups[-1][0] == word_speaker:
+                        groups[-1][1].append(word)
+                    else:
+                        groups.append((word_speaker, [word]))
+                for word_speaker, group in groups:
+                    segments_result.append(Segment(
+                        start=group[0]["start"],
+                        end=group[-1]["end"],
+                        text=word_speaker + "|" + "".join(word["word"] for word in group).strip()
+                    ))
+                continue
+
             diarized_text = speaker + "|" + segment["text"].strip()
             segments_result.append(Segment(
                 start=segment["start"],
