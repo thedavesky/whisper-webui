@@ -230,7 +230,8 @@ class BGMSeparationParams(BaseParams):
             gr.Dropdown(
                 label=_("Model"),
                 choices=["UVR-MDX-NET-Inst_HQ_4",
-                         "UVR-MDX-NET-Inst_3"] if available_models is None else available_models,
+                         "UVR-MDX-NET-Inst_3",
+                         "UVR-MDX-NET-Voc_FT"] if available_models is None else available_models,
                 value=defaults.get("uvr_model_size", cls.__fields__["uvr_model_size"].default),
             ),
             gr.Dropdown(

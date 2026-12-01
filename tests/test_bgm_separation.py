@@ -51,3 +51,20 @@ def test_bgm_separation_with_vad_pipeline(
 ):
     run_asr_pipeline(whisper_type, vad_filter, bgm_separation, diarization)
 
+
+
+def test_voc_ft_separation():
+    from modules.uvr.music_separator import MusicSeparator
+
+    separator = MusicSeparator()
+    instrumental, vocals, _, sample_rate = separator.separate(
+        audio=TEST_FILE_PATH,
+        model_name="UVR-MDX-NET-Voc_FT",
+        device="cuda" if is_cuda_available() else "cpu",
+    )
+    separator.offload()
+
+    assert sample_rate > 0
+    assert vocals.shape == instrumental.shape
+    assert vocals.ndim == 2 and vocals.shape[1] == 2
+    assert abs(vocals).max() > 0

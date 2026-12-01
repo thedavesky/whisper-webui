@@ -30,6 +30,10 @@ try:
                                    save_path=save_path, logger=logger)
 
     _uvr_models.download_model = _download_model_if_missing
+
+    # uvr's models.json lacks Voc_FT; its params are already in model_data.json (hash 77d07b26...)
+    _uvr_models.models_json["mdx"].setdefault("UVR-MDX-NET-Voc_FT", {"model_path": [
+        "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx"]})
 except Exception as e:
     logger.warning(
         "Failed to import uvr. BGM separation feature will not work. "
@@ -53,7 +57,7 @@ class MusicSeparator:
         vocals_output_dir = os.path.join(self.output_dir, "vocals")
         os.makedirs(instrumental_output_dir, exist_ok=True)
         os.makedirs(vocals_output_dir, exist_ok=True)
-        self.available_models = ["UVR-MDX-NET-Inst_HQ_4", "UVR-MDX-NET-Inst_3"]
+        self.available_models = ["UVR-MDX-NET-Inst_HQ_4", "UVR-MDX-NET-Inst_3", "UVR-MDX-NET-Voc_FT"]
         self.default_model = self.available_models[0]
         self.current_model_size = self.default_model
         self.model_config = {
