@@ -154,9 +154,24 @@ class MusicSeparator:
                 )
                 self.model.sample_rate = sample_rate
 
-            progress(0, desc="Separating background music from the audio.. "
-                             "(It will only display 0% until the job is complete.) ")
-            result = self.model(audio)
+            desc = "Separating background music from the audio.."
+            progress(0, desc=desc)
+            # uvr has no progress hook, but MDX demix calls model_run exactly once per chunk
+            # (mdx_batch_size=1, denoise=False), so counting the calls tracks the chunk loop.
+            n_samples = sf.info(audio).frames if isinstance(audio, str) else audio.shape[-1]
+            total_chunks = self._count_chunks(n_samples)
+            model_run, done = self.model.model_run, [0]
+
+            def counted_model_run(spek):
+                done[0] += 1
+                progress(min(done[0] / total_chunks, 1.0), desc=desc)
+                return model_run(spek)
+
+            self.model.model_run = counted_model_run
+            try:
+                result = self.model(audio)
+            finally:
+                self.model.model_run = model_run
             instrumental, vocals = result["instrumental"].T, result["vocals"].T
 
             file_paths = []
@@ -168,6 +183,16 @@ class MusicSeparator:
                 file_paths += [instrumental_output_path, vocals_output_path]
 
             return instrumental, vocals, file_paths, sample_rate
+
+    def _count_chunks(self, n_samples: int) -> int:
+        """Number of chunks uvr's mdx_interface.demix() runs the model on (mirrors its padding and step math)."""
+        params = self.model.other_metadata
+        trim = params["n_fft"] // 2
+        chunk_size = params["hop"] * (params["segment_size"] - 1)
+        gen_size = chunk_size - 2 * trim
+        length = trim + n_samples + (gen_size + trim - n_samples % gen_size)
+        step = chunk_size - params["n_fft"]  # overlap_mdx is None in uvr's defaults
+        return max(1, -(-length // step))
 
     def separate_files(self,
                        files: List,
