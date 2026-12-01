@@ -1,5 +1,4 @@
 import os
-import fnmatch
 from ruamel.yaml import YAML
 from gradio.utils import NamedString
 
@@ -61,25 +60,12 @@ def save_yaml(data: dict, path: str = DEFAULT_PARAMETERS_CONFIG_PATH):
 
 
 def get_media_files(folder_path, include_sub_directory=False):
-    media_extensions = ['*' + extension for extension in MEDIA_EXTENSION]
-
-    media_files = []
-
     if include_sub_directory:
-        for root, _, files in os.walk(folder_path):
-            for extension in media_extensions:
-                media_files.extend(
-                    os.path.join(root, file) for file in fnmatch.filter(files, extension)
-                    if os.path.exists(os.path.join(root, file))
-                )
+        files = [os.path.join(root, file) for root, _, names in os.walk(folder_path) for file in names]
     else:
-        for extension in media_extensions:
-            media_files.extend(
-                os.path.join(folder_path, file) for file in fnmatch.filter(os.listdir(folder_path), extension)
-                if os.path.isfile(os.path.join(folder_path, file)) and os.path.exists(os.path.join(folder_path, file))
-            )
+        files = [os.path.join(folder_path, file) for file in os.listdir(folder_path)]
 
-    return media_files
+    return [f for f in files if os.path.isfile(f) and os.path.splitext(f)[1].lower() in MEDIA_EXTENSION]
 
 
 def format_gradio_files(files: list):
