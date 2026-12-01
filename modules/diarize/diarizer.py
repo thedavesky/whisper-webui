@@ -104,15 +104,7 @@ class Diarizer:
             device = self.get_device()
         self.device = device
 
-        os.makedirs(self.model_dir, exist_ok=True)
-
-        if (not os.listdir(self.model_dir) and
-                not use_auth_token):
-            print(
-                "\nFailed to diarize. You need huggingface token and agree to their requirements to download the diarization model.\n"
-                "Go to \"https://huggingface.co/pyannote/speaker-diarization-3.1\" and follow their instructions to download the model.\n"
-            )
-            return
+        self.check_auth_token(use_auth_token)
 
         logger = logging.getLogger("speechbrain.utils.train_logger")
         # Disable redundant torchvision warning message
@@ -123,6 +115,15 @@ class Diarizer:
             cache_dir=self.model_dir
         )
         logger.disabled = False
+
+    def check_auth_token(self, use_auth_token: Optional[str] = None):
+        """Raise if the diarization model is not downloaded yet and there is no token to download it."""
+        os.makedirs(self.model_dir, exist_ok=True)
+        if not os.listdir(self.model_dir) and not use_auth_token:
+            raise ValueError(
+                "Diarization needs a Hugging Face token with READ permission to download the model the first time. "
+                "Go to \"https://huggingface.co/pyannote/speaker-diarization-3.1\" and follow their instructions."
+            )
 
     def offload(self):
         """Offload the model and free up the memory"""

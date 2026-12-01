@@ -127,6 +127,10 @@ class BaseTranscriptionPipeline(ABC):
             params = TranscriptionPipelineParams.from_list(list(pipeline_params))
             params = self.validate_gradio_values(params)
             bgm_params, vad_params, whisper_params, diarization_params = params.bgm_separation, params.vad, params.whisper, params.diarization
+            hf_token = diarization_params.hf_token or os.environ.get("HF_TOKEN")
+            if diarization_params.is_diarize:
+                # Fail before spending minutes on transcription
+                self.diarizer.check_auth_token(hf_token)
 
             if bgm_params.is_separate_bgm:
                 music, audio, _ = self.music_separator.separate(
@@ -196,7 +200,7 @@ class BaseTranscriptionPipeline(ABC):
                 progress(0.99, desc="Diarizing speakers..")
                 result, elapsed_time_diarization = self.diarizer.run(
                     audio=origin_audio,
-                    use_auth_token=diarization_params.hf_token if diarization_params.hf_token else os.environ.get("HF_TOKEN"),
+                    use_auth_token=hf_token,
                     transcribed_result=result,
                     device=diarization_params.diarization_device
                 )
