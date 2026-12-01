@@ -9,6 +9,7 @@ import numpy as np
 from datetime import datetime
 from faster_whisper.vad import VadOptions
 import gc
+import threading
 from copy import deepcopy
 import time
 
@@ -50,6 +51,8 @@ class BaseTranscriptionPipeline(ABC):
         )
 
         self.model = None
+        # One job at a time: jobs share (and offload) the same model
+        self._lock = threading.Lock()
         self.current_model_size = None
         self.available_models = whisper.available_models()
         self.available_langs = sorted(list(whisper.tokenizer.LANGUAGES.values()))
@@ -115,97 +118,98 @@ class BaseTranscriptionPipeline(ABC):
         elapsed_time: float
             elapsed time for running
         """
-        start_time = time.time()
+        with self._lock:
+            start_time = time.time()
 
-        if not validate_audio(audio):
-            return [Segment()], 0
+            if not validate_audio(audio):
+                return [Segment()], 0
 
-        params = TranscriptionPipelineParams.from_list(list(pipeline_params))
-        params = self.validate_gradio_values(params)
-        bgm_params, vad_params, whisper_params, diarization_params = params.bgm_separation, params.vad, params.whisper, params.diarization
+            params = TranscriptionPipelineParams.from_list(list(pipeline_params))
+            params = self.validate_gradio_values(params)
+            bgm_params, vad_params, whisper_params, diarization_params = params.bgm_separation, params.vad, params.whisper, params.diarization
 
-        if bgm_params.is_separate_bgm:
-            music, audio, _ = self.music_separator.separate(
-                audio=audio,
-                model_name=bgm_params.uvr_model_size,
-                device=bgm_params.uvr_device,
-                segment_size=bgm_params.segment_size,
-                save_file=bgm_params.save_file,
-                progress=progress
-            )
+            if bgm_params.is_separate_bgm:
+                music, audio, _ = self.music_separator.separate(
+                    audio=audio,
+                    model_name=bgm_params.uvr_model_size,
+                    device=bgm_params.uvr_device,
+                    segment_size=bgm_params.segment_size,
+                    save_file=bgm_params.save_file,
+                    progress=progress
+                )
 
-            if audio.ndim >= 2:
-                audio = audio.mean(axis=1)
-                if self.music_separator.audio_info is None:
-                    origin_sample_rate = 16000
+                if audio.ndim >= 2:
+                    audio = audio.mean(axis=1)
+                    if self.music_separator.audio_info is None:
+                        origin_sample_rate = 16000
+                    else:
+                        origin_sample_rate = self.music_separator.audio_info.sample_rate
+                    audio = self.resample_audio(audio=audio, original_sample_rate=origin_sample_rate)
+
+                if bgm_params.enable_offload:
+                    self.music_separator.offload()
+                elapsed_time_bgm_sep = time.time() - start_time
+
+            origin_audio = deepcopy(audio)
+
+            if vad_params.vad_filter:
+                progress(0, desc="Filtering silent parts from audio..")
+                vad_options = VadOptions(
+                    threshold=vad_params.threshold,
+                    min_speech_duration_ms=vad_params.min_speech_duration_ms,
+                    max_speech_duration_s=vad_params.max_speech_duration_s,
+                    min_silence_duration_ms=vad_params.min_silence_duration_ms,
+                    speech_pad_ms=vad_params.speech_pad_ms
+                )
+
+                vad_processed, speech_chunks = self.vad.run(
+                    audio=audio,
+                    vad_parameters=vad_options,
+                    progress=progress
+                )
+
+                if vad_processed.size > 0:
+                    audio = vad_processed
                 else:
-                    origin_sample_rate = self.music_separator.audio_info.sample_rate
-                audio = self.resample_audio(audio=audio, original_sample_rate=origin_sample_rate)
+                    vad_params.vad_filter = False
 
-            if bgm_params.enable_offload:
-                self.music_separator.offload()
-            elapsed_time_bgm_sep = time.time() - start_time
-
-        origin_audio = deepcopy(audio)
-
-        if vad_params.vad_filter:
-            progress(0, desc="Filtering silent parts from audio..")
-            vad_options = VadOptions(
-                threshold=vad_params.threshold,
-                min_speech_duration_ms=vad_params.min_speech_duration_ms,
-                max_speech_duration_s=vad_params.max_speech_duration_s,
-                min_silence_duration_ms=vad_params.min_silence_duration_ms,
-                speech_pad_ms=vad_params.speech_pad_ms
+            result, elapsed_time_transcription = self.transcribe(
+                audio,
+                progress,
+                progress_callback,
+                *whisper_params.to_list()
             )
+            if whisper_params.enable_offload:
+                self.offload()
 
-            vad_processed, speech_chunks = self.vad.run(
-                audio=audio,
-                vad_parameters=vad_options,
-                progress=progress
-            )
+            if vad_params.vad_filter:
+                restored_result = self.vad.restore_speech_timestamps(
+                    segments=result,
+                    speech_chunks=speech_chunks,
+                )
+                if restored_result:
+                    result = restored_result
+                else:
+                    logger.info("VAD detected no speech segments in the audio.")
 
-            if vad_processed.size > 0:
-                audio = vad_processed
-            else:
-                vad_params.vad_filter = False
+            if diarization_params.is_diarize:
+                progress(0.99, desc="Diarizing speakers..")
+                result, elapsed_time_diarization = self.diarizer.run(
+                    audio=origin_audio,
+                    use_auth_token=diarization_params.hf_token if diarization_params.hf_token else os.environ.get("HF_TOKEN"),
+                    transcribed_result=result,
+                    device=diarization_params.diarization_device
+                )
+                if diarization_params.enable_offload:
+                    self.diarizer.offload()
 
-        result, elapsed_time_transcription = self.transcribe(
-            audio,
-            progress,
-            progress_callback,
-            *whisper_params.to_list()
-        )
-        if whisper_params.enable_offload:
-            self.offload()
+            if not result:
+                logger.info(f"Whisper did not detected any speech segments in the audio.")
+                result = [Segment()]
 
-        if vad_params.vad_filter:
-            restored_result = self.vad.restore_speech_timestamps(
-                segments=result,
-                speech_chunks=speech_chunks,
-            )
-            if restored_result:
-                result = restored_result
-            else:
-                logger.info("VAD detected no speech segments in the audio.")
-
-        if diarization_params.is_diarize:
-            progress(0.99, desc="Diarizing speakers..")
-            result, elapsed_time_diarization = self.diarizer.run(
-                audio=origin_audio,
-                use_auth_token=diarization_params.hf_token if diarization_params.hf_token else os.environ.get("HF_TOKEN"),
-                transcribed_result=result,
-                device=diarization_params.diarization_device
-            )
-            if diarization_params.enable_offload:
-                self.diarizer.offload()
-
-        if not result:
-            logger.info(f"Whisper did not detected any speech segments in the audio.")
-            result = [Segment()]
-
-        progress(1.0, desc="Finished.")
-        total_elapsed_time = time.time() - start_time
-        return result, total_elapsed_time
+            progress(1.0, desc="Finished.")
+            total_elapsed_time = time.time() - start_time
+            return result, total_elapsed_time
 
     def transcribe_file(self,
                         files: Optional[List] = None,

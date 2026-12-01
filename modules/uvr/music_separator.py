@@ -5,6 +5,7 @@ import soundfile as sf
 import os
 import torch
 import gc
+import threading
 import gradio as gr
 from datetime import datetime
 import traceback
@@ -30,6 +31,8 @@ class MusicSeparator:
                  model_dir: Optional[str] = UVR_MODELS_DIR,
                  output_dir: Optional[str] = UVR_OUTPUT_DIR):
         self.model = None
+        # One job at a time: jobs share (and offload) the same model
+        self._lock = threading.Lock()
         self.device = self.get_device()
         self.available_devices = ["cpu", "cuda", "xpu", "mps"]
         self.model_dir = model_dir
@@ -97,53 +100,54 @@ class MusicSeparator:
             np.ndarray: Vocals numpy arrays.
             file_paths: List of file paths where the separated audio is saved. Return empty when save_file is False.
         """
-        if isinstance(audio, str):
-            output_filename, ext = os.path.basename(audio), ".wav"
-            output_filename, orig_ext = os.path.splitext(output_filename)
+        with self._lock:
+            if isinstance(audio, str):
+                output_filename, ext = os.path.basename(audio), ".wav"
+                output_filename, orig_ext = os.path.splitext(output_filename)
 
-            if is_video(audio):
-                audio = load_audio(audio)
-                sample_rate = 16000
+                if is_video(audio):
+                    audio = load_audio(audio)
+                    sample_rate = 16000
+                else:
+                    self.audio_info = torchaudio.info(audio)
+                    sample_rate = self.audio_info.sample_rate
             else:
-                self.audio_info = torchaudio.info(audio)
-                sample_rate = self.audio_info.sample_rate
-        else:
-            timestamp = datetime.now().strftime("%m%d%H%M%S")
-            output_filename, ext = f"UVR-{timestamp}", ".wav"
-            sample_rate = 16000
+                timestamp = datetime.now().strftime("%m%d%H%M%S")
+                output_filename, ext = f"UVR-{timestamp}", ".wav"
+                sample_rate = 16000
 
-        model_config = {
-            "segment": segment_size,
-            "split": True
-        }
+            model_config = {
+                "segment": segment_size,
+                "split": True
+            }
 
-        if (self.model is None or
-                self.current_model_size != model_name or
-                self.model_config != model_config or
-                self.model.sample_rate != sample_rate or
-                self.device != device):
-            progress(0, desc="Initializing UVR Model..")
-            self.update_model(
-                model_name=model_name,
-                device=device,
-                segment_size=segment_size
-            )
-            self.model.sample_rate = sample_rate
+            if (self.model is None or
+                    self.current_model_size != model_name or
+                    self.model_config != model_config or
+                    self.model.sample_rate != sample_rate or
+                    self.device != device):
+                progress(0, desc="Initializing UVR Model..")
+                self.update_model(
+                    model_name=model_name,
+                    device=device,
+                    segment_size=segment_size
+                )
+                self.model.sample_rate = sample_rate
 
-        progress(0, desc="Separating background music from the audio.. "
-                         "(It will only display 0% until the job is complete.) ")
-        result = self.model(audio)
-        instrumental, vocals = result["instrumental"].T, result["vocals"].T
+            progress(0, desc="Separating background music from the audio.. "
+                             "(It will only display 0% until the job is complete.) ")
+            result = self.model(audio)
+            instrumental, vocals = result["instrumental"].T, result["vocals"].T
 
-        file_paths = []
-        if save_file:
-            instrumental_output_path = os.path.join(self.output_dir, "instrumental", f"{output_filename}-instrumental{ext}")
-            vocals_output_path = os.path.join(self.output_dir, "vocals", f"{output_filename}-vocals{ext}")
-            sf.write(instrumental_output_path, instrumental, sample_rate, format="WAV")
-            sf.write(vocals_output_path, vocals, sample_rate, format="WAV")
-            file_paths += [instrumental_output_path, vocals_output_path]
+            file_paths = []
+            if save_file:
+                instrumental_output_path = os.path.join(self.output_dir, "instrumental", f"{output_filename}-instrumental{ext}")
+                vocals_output_path = os.path.join(self.output_dir, "vocals", f"{output_filename}-vocals{ext}")
+                sf.write(instrumental_output_path, instrumental, sample_rate, format="WAV")
+                sf.write(vocals_output_path, vocals, sample_rate, format="WAV")
+                file_paths += [instrumental_output_path, vocals_output_path]
 
-        return instrumental, vocals, file_paths
+            return instrumental, vocals, file_paths
 
     def separate_files(self,
                        files: List,
@@ -178,15 +182,16 @@ class MusicSeparator:
 
     def offload(self):
         """Offload the model and free up the memory"""
-        if self.model is not None:
-            del self.model
-            self.model = None
-        if self.device == "cuda":
-            torch.cuda.empty_cache()
-            torch.cuda.reset_max_memory_allocated()
-        if self.device == "xpu":
-            torch.xpu.empty_cache()
-            torch.xpu.reset_accumulated_memory_stats()
-            torch.xpu.reset_peak_memory_stats()
-        gc.collect()
-        self.audio_info = None
+        with self._lock:
+            if self.model is not None:
+                del self.model
+                self.model = None
+            if self.device == "cuda":
+                torch.cuda.empty_cache()
+                torch.cuda.reset_max_memory_allocated()
+            if self.device == "xpu":
+                torch.xpu.empty_cache()
+                torch.xpu.reset_accumulated_memory_stats()
+                torch.xpu.reset_peak_memory_stats()
+            gc.collect()
+            self.audio_info = None
