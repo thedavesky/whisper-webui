@@ -2,10 +2,11 @@ import os
 import whisper
 import ctranslate2
 import gradio as gr
-import torchaudio
 from abc import ABC, abstractmethod
 from typing import BinaryIO, Union, Tuple, List, Callable
 import numpy as np
+import librosa
+import soundfile as sf
 from datetime import datetime
 from faster_whisper.vad import VadOptions
 import threading
@@ -557,11 +558,8 @@ class BaseTranscriptionPipeline(ABC):
                        original_sample_rate: Optional[int] = None,) -> np.ndarray:
         """Resamples audio to 16k sample rate, standard on Whisper model"""
         if isinstance(audio, str):
-            audio, original_sample_rate = torchaudio.load(audio)
-        else:
-            if original_sample_rate is None:
-                raise ValueError("original_sample_rate must be provided when audio is numpy array.")
-            audio = torch.from_numpy(audio)
-        resampler = torchaudio.transforms.Resample(orig_freq=original_sample_rate, new_freq=new_sample_rate)
-        resampled_audio = resampler(audio).numpy()
-        return resampled_audio
+            audio, original_sample_rate = sf.read(audio, dtype="float32", always_2d=True)
+            audio = audio.T  # (channels, samples), as torchaudio.load returned
+        elif original_sample_rate is None:
+            raise ValueError("original_sample_rate must be provided when audio is numpy array.")
+        return librosa.resample(audio, orig_sr=original_sample_rate, target_sr=new_sample_rate)
