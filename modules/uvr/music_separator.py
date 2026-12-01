@@ -17,6 +17,23 @@ logger = get_logger()
 
 try:
     from uvr.models import MDX, Demucs, VrNetwork, MDXC
+    import uvr.models as _uvr_models
+
+    _uvr_download_model = _uvr_models.download_model
+
+    def _download_model_if_missing(model_name, model_arch, model_path=None, save_path=None, logger=None):
+        # uvr only looks for cached weights in its package dir, so it re-downloads into model_dir on every load
+        if save_path and model_path and all(
+                os.path.isfile(os.path.join(save_path, url.split("/")[-1])) for url in model_path):
+            return save_path
+        return _uvr_download_model(model_name=model_name, model_arch=model_arch, model_path=model_path,
+                                   save_path=save_path, logger=logger)
+
+    _uvr_models.download_model = _download_model_if_missing
+
+    # uvr's models.json lacks Voc_FT; its params are already in model_data.json (hash 77d07b26...)
+    _uvr_models.models_json["mdx"].setdefault("UVR-MDX-NET-Voc_FT", {"model_path": [
+        "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx"]})
 except Exception as e:
     logger.warning(
         "Failed to import uvr. BGM separation feature will not work. "
@@ -40,13 +57,10 @@ class MusicSeparator:
         vocals_output_dir = os.path.join(self.output_dir, "vocals")
         os.makedirs(instrumental_output_dir, exist_ok=True)
         os.makedirs(vocals_output_dir, exist_ok=True)
-        self.available_models = ["UVR-MDX-NET-Inst_HQ_4", "UVR-MDX-NET-Inst_3"]
+        self.available_models = ["UVR-MDX-NET-Voc_FT", "UVR-MDX-NET-Inst_HQ_4", "UVR-MDX-NET-Inst_3"]
         self.default_model = self.available_models[0]
         self.current_model_size = self.default_model
-        self.model_config = {
-            "segment": 256,
-            "split": True
-        }
+        self.model_config = {"segment_size": 256}
 
     def update_model(self,
                      model_name: str = "UVR-MDX-NET-Inst_1",
@@ -64,12 +78,11 @@ class MusicSeparator:
             device = self.device
 
         self.device = device
-        self.model_config = {
-            "segment": segment_size,
-            "split": True
-        }
+        self.model_config = {"segment_size": segment_size}
+        self.current_model_size = model_name
+        # Copy: uvr adds keys to other_metadata, which would break the reload check in separate()
         self.model = MDX(name=model_name,
-                         other_metadata=self.model_config,
+                         other_metadata=dict(self.model_config),
                          device=self.device,
                          logger=None,
                          model_dir=self.model_dir)
@@ -98,6 +111,8 @@ class MusicSeparator:
             A Tuple of
             np.ndarray: Instrumental numpy arrays.
             np.ndarray: Vocals numpy arrays.
+            The model predicts its primary stem and the other one is the residual (mix - primary):
+            Voc_FT predicts vocals, the Inst models predict instrumental.
             file_paths: List of file paths where the separated audio is saved. Return empty when save_file is False.
             int: Sample rate of the separated audio.
         """
@@ -124,10 +139,7 @@ class MusicSeparator:
             if output_name is not None:
                 output_filename = output_name
 
-            model_config = {
-                "segment": segment_size,
-                "split": True
-            }
+            model_config = {"segment_size": segment_size}
 
             if (self.model is None or
                     self.current_model_size != model_name or
@@ -142,9 +154,24 @@ class MusicSeparator:
                 )
                 self.model.sample_rate = sample_rate
 
-            progress(0, desc="Separating background music from the audio.. "
-                             "(It will only display 0% until the job is complete.) ")
-            result = self.model(audio)
+            desc = "Separating background music from the audio.."
+            progress(0, desc=desc)
+            # uvr has no progress hook, but MDX demix calls model_run exactly once per chunk
+            # (mdx_batch_size=1, denoise=False), so counting the calls tracks the chunk loop.
+            n_samples = sf.info(audio).frames if isinstance(audio, str) else audio.shape[-1]
+            total_chunks = self._count_chunks(n_samples)
+            model_run, done = self.model.model_run, [0]
+
+            def counted_model_run(spek):
+                done[0] += 1
+                progress(min(done[0] / total_chunks, 1.0), desc=desc)
+                return model_run(spek)
+
+            self.model.model_run = counted_model_run
+            try:
+                result = self.model(audio)
+            finally:
+                self.model.model_run = model_run
             instrumental, vocals = result["instrumental"].T, result["vocals"].T
 
             file_paths = []
@@ -156,6 +183,16 @@ class MusicSeparator:
                 file_paths += [instrumental_output_path, vocals_output_path]
 
             return instrumental, vocals, file_paths, sample_rate
+
+    def _count_chunks(self, n_samples: int) -> int:
+        """Number of chunks uvr's mdx_interface.demix() runs the model on (mirrors its padding and step math)."""
+        params = self.model.other_metadata
+        trim = params["n_fft"] // 2
+        chunk_size = params["hop"] * (params["segment_size"] - 1)
+        gen_size = chunk_size - 2 * trim
+        length = trim + n_samples + (gen_size + trim - n_samples % gen_size)
+        step = chunk_size - params["n_fft"]  # overlap_mdx is None in uvr's defaults
+        return max(1, -(-length // step))
 
     def separate_files(self,
                        files: List,
