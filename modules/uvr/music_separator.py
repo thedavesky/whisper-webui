@@ -1,6 +1,6 @@
 from typing import Optional, Union, List, Dict
 import numpy as np
-import torchaudio
+import librosa
 import soundfile as sf
 import os
 import threading
@@ -106,15 +106,21 @@ class MusicSeparator:
                 output_filename, ext = os.path.basename(audio), ".wav"
                 output_filename, orig_ext = os.path.splitext(output_filename)
 
-                if is_video(audio):
-                    audio = load_audio(audio)
-                    sample_rate = 16000
-                else:
-                    sample_rate = torchaudio.info(audio).sample_rate
+                try:
+                    sample_rate = None if is_video(audio) else sf.info(audio).samplerate
+                except sf.LibsndfileError:
+                    sample_rate = None
+                if sample_rate is None:
+                    # Decode via ffmpeg so UVR never falls back to librosa's deprecated audioread;
+                    # 44.1 kHz because UVR/MDX models degrade badly on 16 kHz input
+                    audio = load_audio(audio, sr=44100)
+                    sample_rate = 44100
             else:
                 timestamp = datetime.now().strftime("%m%d%H%M%S")
                 output_filename, ext = f"UVR-{timestamp}", ".wav"
-                sample_rate = 16000
+                # Numpy callers (REST API) pass 16 kHz; UVR/MDX models degrade badly unless given ~44.1 kHz
+                audio = librosa.resample(audio, orig_sr=16000, target_sr=44100)
+                sample_rate = 44100
             if output_name is not None:
                 output_filename = output_name
 

@@ -16,7 +16,7 @@ def free_device_memory(device: str):
     """Release cached memory after a model is unloaded."""
     if device == "cuda":
         torch.cuda.empty_cache()
-        torch.cuda.reset_max_memory_allocated()
+        torch.cuda.reset_peak_memory_stats()
     if device == "xpu":
         torch.xpu.empty_cache()
         torch.xpu.reset_accumulated_memory_stats()

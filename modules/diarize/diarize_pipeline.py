@@ -4,12 +4,17 @@ import numpy as np
 import pandas as pd
 import os
 from pyannote.audio import Pipeline
+from pyannote.audio.core.task import Specifications, Problem, Resolution
 from typing import Optional, Union
 import torch
+from torch.torch_version import TorchVersion
 
 from modules.whisper.data_classes import *
 from modules.utils.paths import DIARIZATION_MODELS_DIR
 from modules.diarize.audio_loader import load_audio, SAMPLE_RATE
+
+# torch>=2.6 loads with weights_only=True; pyannote checkpoints pickle these classes
+torch.serialization.add_safe_globals([TorchVersion, Specifications, Problem, Resolution])
 
 
 class DiarizationPipeline:

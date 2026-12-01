@@ -11,7 +11,7 @@ whisper:
   condition_on_previous_text: true
   prompt_reset_on_temperature: 0.5
   initial_prompt: null
-  temperature: 0
+  temperature: "[0.0, 0.2, 0.4, 0.6, 0.8, 1.0]"
   compression_ratio_threshold: 2.4
   chunk_length: 30
   batch_size: 24
@@ -38,8 +38,8 @@ vad:
   threshold: 0.5
   min_speech_duration_ms: 250
   max_speech_duration_s: 9999
-  min_silence_duration_ms: 1000
-  speech_pad_ms: 2000
+  min_silence_duration_ms: 2000
+  speech_pad_ms: 400
 
 diarization:
   is_diarize: false

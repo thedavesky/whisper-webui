@@ -285,10 +285,10 @@ class WhisperParams(BaseParams):
         description="Temperature threshold for resetting prompt"
     )
     initial_prompt: Optional[str] = Field(default=None, description="Initial prompt for first window")
-    temperature: float = Field(
-        default=0.0,
-        ge=0.0,
-        description="Temperature for sampling"
+    temperature: Union[float, List[float], str] = Field(
+        default=[0.0, 0.2, 0.4, 0.6, 0.8, 1.0],
+        description="Temperature for sampling, or a fallback list tried in order when a window fails "
+                    "the compression ratio / log probability thresholds"
     )
     compression_ratio_threshold: float = Field(
         default=2.4,
@@ -358,6 +358,20 @@ class WhisperParams(BaseParams):
                 return v
         except Exception as e:
             raise ValueError(f"Invalid Suppress Tokens. The value must be type of List[int]: {e}")
+
+    @field_validator('temperature')
+    def validate_temperature(cls, v):
+        import ast
+        if isinstance(v, str):
+            try:
+                v = ast.literal_eval(v)
+            except (ValueError, SyntaxError) as e:
+                raise ValueError(f"Invalid Temperature: {e}")
+        temperatures = list(v) if isinstance(v, (list, tuple)) else [v]
+        if not temperatures or not all(
+                isinstance(t, (int, float)) and not isinstance(t, bool) and t >= 0 for t in temperatures):
+            raise ValueError("Invalid Temperature. Use a number >= 0 or a list of them, e.g. [0.0, 0.2, 0.4]")
+        return [float(t) for t in temperatures]
 
     @classmethod
     def to_gradio_inputs(cls,
@@ -442,13 +456,10 @@ class WhisperParams(BaseParams):
                 value=defaults.get("initial_prompt", GRADIO_NONE_STR),
                 info="Initial prompt for first window"
             ),
-            gr.Slider(
+            gr.Textbox(
                 label="Temperature",
-                value=defaults.get("temperature", cls.__fields__["temperature"].default),
-                minimum=0.0,
-                step=0.01,
-                maximum=1.0,
-                info="Temperature for sampling"
+                value=str(defaults.get("temperature", cls.__fields__["temperature"].default)),
+                info="Temperature for sampling or a fallback list tried in order"
             ),
             gr.Number(
                 label="Compression Ratio Threshold",
