@@ -103,6 +103,8 @@ class WriteTXT(ResultWriter):
         self, result: Union[Dict, List[Segment]], file: TextIO, options: Optional[dict] = None, **kwargs
     ):
         for segment in result["segments"]:
+            if segment["text"] is None:
+                continue
             print(segment["text"].strip(), file=file, flush=True)
 
     def to_segments(self, file_path: str):
