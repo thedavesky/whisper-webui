@@ -12,7 +12,18 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Job-level `if` can't read secrets, so check them here and skip publishing on forks without Docker Hub credentials.
+  check-credentials:
+    runs-on: ubuntu-latest
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+    steps:
+      - id: check
+        run: echo "configured=${{ secrets.DOCKER_USERNAME != '' && secrets.DOCKER_PASSWORD != '' }}" >> "$GITHUB_OUTPUT"
+
   build-and-push:
+    needs: check-credentials
+    if: needs.check-credentials.outputs.configured == 'true'
     runs-on: ubuntu-latest
 
     strategy:
