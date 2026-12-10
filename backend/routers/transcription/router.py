@@ -9,7 +9,7 @@ import gradio as gr
 from fastapi import APIRouter, BackgroundTasks, Depends, Response, status
 from typing import List, Dict
 from sqlalchemy.orm import Session
-from datetime import datetime
+from datetime import datetime, timezone
 from modules.whisper.data_classes import *
 from modules.utils.paths import BACKEND_CACHE_DIR
 from modules.whisper.faster_whisper_inference import FasterWhisperInference
@@ -35,7 +35,7 @@ def create_progress_callback(identifier: str):
                 "uuid": identifier,
                 "status": TaskStatus.IN_PROGRESS,
                 "progress": round(progress_value, 2),
-                "updated_at": datetime.utcnow()
+                "updated_at": datetime.now(timezone.utc)
             },
         )
     return progress_callback
@@ -65,7 +65,7 @@ def run_transcription(
         update_data={
             "uuid": identifier,
             "status": TaskStatus.IN_PROGRESS,
-            "updated_at": datetime.utcnow()
+            "updated_at": datetime.now(timezone.utc)
         },
     )
 
@@ -86,7 +86,7 @@ def run_transcription(
             "uuid": identifier,
             "status": TaskStatus.COMPLETED,
             "result": segments,
-            "updated_at": datetime.utcnow(),
+            "updated_at": datetime.now(timezone.utc),
             "duration": elapsed_time,
             "progress": 1.0,
         },
