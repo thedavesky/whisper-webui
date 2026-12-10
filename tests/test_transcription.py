@@ -10,6 +10,13 @@ from modules.utils.paths import WEBUI_DIR
 from test_config import *
 
 
+def srt_text(path: str) -> str:
+    # Models may split the sentence into several cues, so compare all cue text, not only the first
+    lines = read_file(path).split("\n")
+    text = " ".join(l.strip() for l in lines if l.strip() and not l.strip().isdigit() and "-->" not in l)
+    return text.replace(",", "").replace(".", "")
+
+
 def run_asr_pipeline(
     whisper_type: str,
     vad_filter: bool,
@@ -34,7 +41,9 @@ def run_asr_pipeline(
     hparams = TranscriptionPipelineParams(
         whisper=WhisperParams(
             model_size=TEST_WHISPER_MODEL,
-            compute_type=whisper_inferencer.current_compute_type
+            compute_type=whisper_inferencer.current_compute_type,
+            # Greedy only: the default temperature fallback samples randomly, which makes the tiny model flaky
+            temperature=0.0,
         ),
         vad=VadParams(
             vad_filter=vad_filter
@@ -58,8 +67,7 @@ def run_asr_pipeline(
         gr.Progress(),
         *hparams,
     )
-    subtitle = read_file(file_paths[0]).split("\n")
-    assert calculate_wer(answer, subtitle[2].strip().replace(",", "").replace(".", "")) < 0.1
+    assert calculate_wer(answer, srt_text(file_paths[0])) < 0.1
 
     if not is_pytube_detected_bot():
         subtitle_str, file_path = whisper_inferencer.transcribe_youtube(
@@ -79,8 +87,7 @@ def run_asr_pipeline(
         gr.Progress(),
         *hparams,
     )
-    subtitle = read_file(file_path).split("\n")
-    wer = calculate_wer(answer, subtitle[2].strip().replace(",", "").replace(".", ""))
+    wer = calculate_wer(answer, srt_text(file_path))
     assert wer < 0.1, f"WER is too high, it's {wer}"
 
 

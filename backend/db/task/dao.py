@@ -1,5 +1,5 @@
 import functools
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any
 from sqlalchemy.orm import Session
 from fastapi import Depends
@@ -85,7 +85,7 @@ def mark_task_failed_on_error(func):
                     "uuid": identifier,
                     "status": TaskStatus.FAILED,
                     "error": str(e),
-                    "updated_at": datetime.utcnow()
+                    "updated_at": datetime.now(timezone.utc)
                 },
             )
             raise

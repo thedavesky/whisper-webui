@@ -8,7 +8,7 @@ import gradio as gr
 from fastapi import APIRouter, BackgroundTasks, Depends, Response, status
 from fastapi.responses import FileResponse
 from typing import List, Dict, Tuple
-from datetime import datetime
+from datetime import datetime, timezone
 import os
 
 from modules.whisper.data_classes import *
@@ -49,11 +49,11 @@ def run_bgm_separation(
         update_data={
             "uuid": identifier,
             "status": TaskStatus.IN_PROGRESS,
-            "updated_at": datetime.utcnow()
+            "updated_at": datetime.now(timezone.utc)
         }
     )
 
-    start_time = datetime.utcnow()
+    start_time = datetime.now(timezone.utc)
     instrumental, vocal, filepaths, _ = get_bgm_separation_inferencer().separate(
         audio=audio,
         model_name=params.uvr_model_size,
@@ -64,7 +64,7 @@ def run_bgm_separation(
         output_name=identifier  # Unique per task, so parallel jobs don't share files
     )
     instrumental_path, vocal_path = filepaths
-    elapsed_time = (datetime.utcnow() - start_time).total_seconds()
+    elapsed_time = (datetime.now(timezone.utc) - start_time).total_seconds()
 
     update_task_status_in_db(
         identifier=identifier,
@@ -76,7 +76,7 @@ def run_bgm_separation(
                 vocal_file=os.path.basename(vocal_path)
             ).model_dump(),
             "result_type": ResultType.FILEPATH,
-            "updated_at": datetime.utcnow(),
+            "updated_at": datetime.now(timezone.utc),
             "duration": elapsed_time
         }
     )
