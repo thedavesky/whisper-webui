@@ -41,7 +41,9 @@ def run_asr_pipeline(
     hparams = TranscriptionPipelineParams(
         whisper=WhisperParams(
             model_size=TEST_WHISPER_MODEL,
-            compute_type=whisper_inferencer.current_compute_type
+            compute_type=whisper_inferencer.current_compute_type,
+            # Greedy only: the default temperature fallback samples randomly, which makes the tiny model flaky
+            temperature=0.0,
         ),
         vad=VadParams(
             vad_filter=vad_filter
