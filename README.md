@@ -53,7 +53,7 @@ The app is able to run with [Pinokio](https://github.com/pinokiocomputer/pinokio
 2. Git clone the repository
 
 ```sh
-git clone https://github.com/jhj0517/Whisper-WebUI.git
+git clone https://github.com/thedavesky/whisper-webui.git
 ```
 
 3. Build the image ( Image is about 7GB~ )
@@ -92,7 +92,7 @@ After installing FFmpeg, **make sure to add the `FFmpeg/bin` folder to your syst
 
 1. git clone this repository
 ```shell
-git clone https://github.com/jhj0517/Whisper-WebUI.git
+git clone https://github.com/thedavesky/whisper-webui.git
 ```
 2. Run `install.bat` or `install.sh` to install dependencies. (It will create a `venv` directory and install dependencies there.)
 3. Start WebUI with `start-webui.bat` or `start-webui.sh` (It will run `python app.py` after activating the venv)
